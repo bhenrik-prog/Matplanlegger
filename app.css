@@ -79,3 +79,14 @@ nav button{font-size:12px}
 .login label{display:block;margin:12px 0;font-weight:600;font-size:15px}
 .login input{display:block;width:100%;min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 10px;margin-top:6px;font-weight:400}
 .why{display:block;color:var(--soft);font-size:13px}
+.item{align-items:center}.item>label{display:flex;gap:12px;align-items:flex-start;cursor:pointer}
+.pchip{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:99px;padding:4px 10px;min-height:36px;font-size:13px;color:var(--soft);cursor:pointer;white-space:nowrap}
+.pchip.on{color:var(--ink);font-weight:600;border-color:var(--ok)}
+.total{font-size:17px;margin:10px 0}
+.ing input.qin{width:84px;flex:none;min-height:38px;font-size:16px;border:1px solid transparent;border-radius:8px;background:var(--card);padding:4px 6px;color:var(--soft)}
+.ing input.qin:focus{border-color:var(--line);color:var(--ink)}
+.pick{background:var(--card);border-radius:12px;padding:10px 12px;margin:6px 0 12px}
+.res{display:flex;gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 0;cursor:pointer;min-height:44px}
+.res small{display:block;color:var(--soft);font-size:13px}.res .old{color:var(--warn)}
+.res .pr{text-align:right;flex:none}
+.err{color:var(--acc)}

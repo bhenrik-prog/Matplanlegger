@@ -21,8 +21,8 @@ const isoWeek=d=>{const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDa
 const wkLabel=ws=>{const s=pd(ws),e=addD(s,6);return `${s.getDate()}. ${s.getMonth()===e.getMonth()?'':MON[s.getMonth()]+' '}til ${e.getDate()}. ${MON[e.getMonth()]}`};
 const sumQ=qs=>{const m=new Map(),rest=[];for(const q of qs){const r=/^([\d½,.]+)\s*(.*)$/.exec(q);if(!r){rest.push(q);continue}const n=r[1]==='½'?0.5:parseFloat(r[1].replace('½','.5').replace(',','.'));if(isNaN(n)){rest.push(q);continue}m.set(r[2],(m.get(r[2])||0)+n)}
   return[...[...m].map(([u,n])=>(Number.isInteger(n)?n:String(Math.round(n*10)/10).replace('.',','))+(u?' '+u:'')),...rest].join(' + ')};
-const EMPTY={v:2,dishes:[],basics:[],pantry:[],freezer:[],extra:[],checked:{},bought:{},weeks:{},nid:100};
-const fix=s=>{s={...EMPTY,...s};for(const k of['dishes','basics','pantry','freezer','extra'])s[k]=Array.isArray(s[k])?s[k]:[];for(const k of['checked','bought','weeks'])s[k]=s[k]&&typeof s[k]==='object'?s[k]:{};return s};
+const EMPTY={v:2,dishes:[],basics:[],pantry:[],freezer:[],extra:[],checked:{},bought:{},weeks:{},prices:{},nid:100};
+const fix=s=>{s={...EMPTY,...s};for(const k of['dishes','basics','pantry','freezer','extra'])s[k]=Array.isArray(s[k])?s[k]:[];for(const k of['checked','bought','weeks','prices'])s[k]=s[k]&&typeof s[k]==='object'?s[k]:{};return s};
 
 /* ---------- tilstand og synk ---------- */
 let S=null,base=0,queue=[],sb=null,user=null,syncing=false,status='',timer=null,authMsg='',authBusy=false;
@@ -66,12 +66,51 @@ const dish=id=>S.dishes.find(d=>d.id===id);
 const week=ws=>S.weeks[ws]||[null,null,null,null,null,null,null];
 const fzFor=name=>{const n=norm(name);return S.freezer.find(f=>f.qty>0&&new RegExp('(^|[ ,])'+reEsc(norm(f.n))+'($|[ ,])').test(n))};
 const fzDish=d=>d.ings.map(g=>fzFor(g.n)).filter(Boolean);
+/* ---------- priser ---------- */
+const U={g:['g',1],gram:['g',1],kg:['g',1000],hg:['g',100],ml:['ml',1],cl:['ml',10],dl:['ml',100],l:['ml',1000],liter:['ml',1000],ss:['ml',15],ts:['ml',5],stk:['stk',1],fedd:['stk',1],
+  pk:['pk',1],pakke:['pk',1],pakker:['pk',1],boks:['pk',1],bokser:['pk',1],pose:['pk',1],poser:['pk',1],beger:['pk',1],glass:['pk',1],flaske:['pk',1],potte:['pk',1],bunt:['pk',1],brett:['pk',1],'porsj.':['g',90],porsj:['g',90],porsjon:['g',90],porsjoner:['g',90]};
+const parseQ=q=>{const r=/^\s*(\d+(?:[.,]\d+)?(?:\s*\/\s*\d+)?|½)\s*([\p{L}.]*)/u.exec(String(q||''));if(!r)return null;let n;
+  if(r[1]==='½')n=.5;else if(r[1].includes('/')){const[a,b]=r[1].split('/').map(Number);n=a/b}else n=parseFloat(r[1].replace(',','.'));
+  const u=U[(r[2]||'stk').toLowerCase()]||U[(r[2]||'').toLowerCase().replace(/\.$/,'')];if(!u||!(n>0))return null;return{n:n*u[1],b:u[0]}};
+const packOf=p=>{if(!p||!(p.weight>0))return null;const u=U[p.weightUnit];return u?{n:p.weight*u[1],b:u[0]}:null};
+const priceOf=name=>S.prices?.[norm(name)];
+/* need: {n,b} eller null. whole=true runder opp til hele pakker. */
+function cost(need,p,whole){if(!p||p.price==null)return null;if(!need)return whole?p.price:null;
+  if(need.b==='pk')return Math.ceil(need.n-1e-9)*p.price;const pk=packOf(p);
+  if(!pk){return need.b==='stk'?(whole?Math.ceil(need.n):need.n)*p.price:null}
+  if(pk.b!==need.b)return null;const f=need.n/pk.n;return(whole?Math.max(1,Math.ceil(f-1e-9)):f)*p.price}
+function dishCost(d){let sum=0,ok=0,miss=0;for(const g of d.ings){const p=priceOf(g.n),need=parseQ(g.q);
+  if(!g.q&&S.pantry.some(x=>norm(x.n)===norm(g.n)))continue;
+  const c=cost(need,p,false);if(c==null)miss++;else{sum+=c;ok++}}return{sum,ok,miss}}
+const kr=n=>n==null?'':(n>=100?Math.round(n):Math.round(n*10)/10).toLocaleString('no-NO')+' kr';
+const listCost=it=>{const p=priceOf(it.n);if(!p)return null;if(it.qs){const by={};let any=false;for(const q of it.qs){const r=parseQ(q);if(r){by[r.b]=(by[r.b]||0)+r.n;any=true}}
+  if(!any)return p.price;let t=0;for(const[b,n]of Object.entries(by)){const c=cost({n,b},p,true);if(c==null)return p.price;t+=c}return t}
+  return it.key[0]==='z'?(parseInt(it.q)||1)*p.price:p.price};
+let pick=null;/* {k,name,q,res,busy,err} */
+async function kassal(body){if(!sb||!user)throw new Error('Logg inn for å hente priser');const{data,error}=await sb.functions.invoke('kassal',{body});
+  if(error){let m=error.message;try{const j=await error.context?.json?.();if(j?.error)m=j.error}catch(e){}throw new Error(m)}if(data?.error)throw new Error(data.error);return data}
+async function doSearch(q){if(!pick)return;pick.q=q;pick.busy=true;pick.err='';render();
+  try{const d=await kassal({action:'search',q});if(pick&&pick.q===q){pick.res=(d.items||[]).sort((a,b)=>(a.unitPrice??1e9)-(b.unitPrice??1e9))}}catch(e){if(pick)pick.err=e.message}
+  if(pick){pick.busy=false;render()}}
+const age=d=>{const t=Date.parse(d);return isNaN(t)?null:Math.floor((Date.now()-t)/864e5)};
+const fmtDate=d=>{const t=new Date(d);return isNaN(t)?'':`${t.getDate()}. ${MON[t.getMonth()]} ${t.getFullYear()}`};
+function vPick(k,name){
+  if(!pick||pick.k!==k)return '';const cur=S.prices[k];
+  let h=`<div class="pick"><form class="form" data-form="pick"><input type="text" id="pickq" value="${esc(pick.q)}" aria-label="Søk etter vare" autocomplete="off"><button class="btn pri">Søk</button></form>`;
+  if(cur)h+=`<div class="muted">Koblet til: ${esc(cur.name)}${cur.store?' · '+esc(cur.store):''} · ${kr(cur.price)} <button type="button" class="link" data-act="unprice" data-k="${esc(k)}">fjern</button></div>`;
+  if(pick.busy)h+=`<p class="muted">Henter priser …</p>`;
+  if(pick.err)h+=`<p class="err">${esc(pick.err)}</p>`;
+  if(pick.res){if(!pick.res.length&&!pick.busy)h+=`<p class="muted">Ingen treff. Prøv et kortere søkeord.</p>`;
+    h+=pick.res.slice(0,15).map((p,i)=>{const a=age(p.date);return `<button type="button" class="res" data-act="setprice" data-i="${i}"><span class="grow"><b>${esc(p.name)}</b><small>${esc([p.brand,p.weight?p.weight+' '+(p.weightUnit||''):'' ,p.store].filter(Boolean).join(' · '))}</small>${a!=null&&a>45?`<small class="old">Pris fra ${esc(fmtDate(p.date))}</small>`:''}</span><span class="pr"><b>${kr(p.price)}</b>${p.unitPrice?`<small>${kr(p.unitPrice)}/${p.weightUnit==='stk'?'stk':(p.weightUnit==='ml'||p.weightUnit==='l'||p.weightUnit==='cl'||p.weightUnit==='dl')?'l':'kg'}</small>`:''}</span></button>`}).join('')}
+  return h+`<button type="button" class="btn sm" data-act="closepick">Lukk</button></div>`;
+}
+const chip=(name)=>{if(!sb)return '';const k=norm(name),p=S.prices[k];return `<button type="button" class="pchip${p?' on':''}" data-act="openpick" data-k="${esc(k)}" data-n="${esc(name)}" aria-label="${p?'Endre pris for ':'Finn pris for '}${esc(name)}">${p?kr(p.price):'Finn pris'}</button>`};
 function buildList(weeks){
   const pan=new Map(S.pantry.map(p=>[norm(p.n),p]));
   const out=[],home=[],fz=[],agg=new Map();let bought=0;
   for(const ws of weeks)week(ws).forEach(id=>{const d=dish(id);if(!d)return;d.ings.forEach(g=>{const k=norm(g.n);if(S.bought[ws]?.[k]){bought++;return}
     if(!agg.has(k))agg.set(k,{n:g.n,c:g.c||guess(g.n),q:[],why:[],ws:new Set()});const a=agg.get(k);if(g.q)a.q.push(g.q);if(!a.why.includes(d.name))a.why.push(d.name);a.ws.add(ws)})});
-  for(const[k,a]of agg){const it={key:'g:'+k,k,n:a.n,c:a.c,q:sumQ(a.q),why:'Til '+a.why.join(', '),ws:[...a.ws]};const p=pan.get(k),f=fzFor(a.n);
+  for(const[k,a]of agg){const it={key:'g:'+k,k,n:a.n,c:a.c,q:sumQ(a.q),qs:a.q,why:'Til '+a.why.join(', '),ws:[...a.ws]};const p=pan.get(k),f=fzFor(a.n);
     if(f){fz.push({...it,fid:f.id,fn:f.n,fq:f.qty,fs:f.size});if(a.why.length>f.qty)out.push({...it,why:it.why+`. Fryseren har bare ${f.qty} × ${f.size||'pk'}, kjøp resten`})}else if(p&&p.s==='har')home.push({...it,pid:p.id});else out.push(it)}
   S.basics.filter(b=>b.s!=='har').forEach(b=>{if(!agg.has(norm(b.n)))out.push({key:'b:'+b.id,n:b.n,c:b.c,q:'',why:b.s==='tomt'?'Fast vare, tomt':'Fast vare, lite igjen'})});
   S.pantry.filter(p=>p.s!=='har'&&!agg.has(norm(p.n))).forEach(p=>out.push({key:'p:'+p.id,n:p.n,c:p.c,q:'',why:p.s==='tomt'?'Skapet, tomt':'Skapet, lite igjen'}));
@@ -97,7 +136,8 @@ function vUke(){
   h+=`</div>`;
   const opts=id=>`<option value="">Ingen plan</option><option value="rest"${id==='rest'?' selected':''}>Rester eller ute</option>`+S.dishes.slice().sort((a,b)=>a.name.localeCompare(b.name,'no')).map(d=>`<option value="${esc(d.id)}"${d.id===id?' selected':''}>${esc(d.name)}</option>`).join('');
   h+=days.map((id,i)=>{const d=addD(st,i),today=fd(d)===fd(new Date());const di=dish(id);const f=di?fzDish(di):[];
-    return `<div class="row${today?' today':''}"><div class="day"><b>${DAYS[i]}</b><small>${d.getDate()}. ${MON[d.getMonth()]}${today?' · i dag':''}</small></div><div class="grow"><select id="day-${ws}-${i}" data-act="day" data-i="${i}" aria-label="Middag ${DAYS[i]}">${opts(id)}</select>${f.length?`<small class="fz">Fra fryseren: ${f.map(x=>esc(x.n)).join(', ')}</small>`:''}</div></div>`}).join('');
+    return `<div class="row${today?' today':''}"><div class="day"><b>${DAYS[i]}</b><small>${d.getDate()}. ${MON[d.getMonth()]}${today?' · i dag':''}</small></div><div class="grow"><select id="day-${ws}-${i}" data-act="day" data-i="${i}" aria-label="Middag ${DAYS[i]}">${opts(id)}</select>${f.length?`<small class="fz">Fra fryseren: ${f.map(x=>esc(x.n)).join(', ')}</small>`:''}${sb&&di&&dishCost(di).ok?`<small class="muted">ca. ${kr(dishCost(di).sum)}</small>`:''}</div></div>`}).join('');
+  if(sb){let t=0,n=0;days.forEach(id=>{const d=dish(id);if(d){const c=dishCost(d);if(c.ok){t+=c.sum;n++}}});if(n)h+=`<div class="total"><b>Ukas middager: ca. ${kr(t)}</b><span class="muted"> · ${n} retter med pris</span></div>`}
   h+=`<div class="btns"><button class="btn pri" data-act="suggest">Foreslå de tomme dagene</button><button class="btn" data-act="copyprev">Kopier forrige uke</button><button class="btn" data-act="clearweek">${ui.confirm==='clearweek'?'Trykk igjen for å tømme':'Tøm uka'}</button></div>`;
   h+=`<div class="card${low.length?' alert':''}"><b>${left} varer på handlelisten</b>`+(low.length?`<div class="muted">Går tomt: ${low.map(b=>esc(b.n)).join(', ')}</div>`:'')+`<div class="btns"><button class="btn sm pri" data-act="tab" data-v="liste">Åpne handlelisten</button></div></div>`;
   h+=`<p class="muted">Sveip til siden eller bruk pilene for å bla mellom ukene. Foreslå bruker det som ligger i fryseren først.</p>`;
@@ -108,12 +148,14 @@ function vListe(){
   const tot=L.out.length,done=L.out.filter(i=>S.checked[i.key]).length;
   let h=`<h2>Handleliste</h2><div class="muted">Handler for:</div><div class="strip scroll">`;
   for(let i=0;i<=4;i++){const w=wsAdd(TODAYWS,i),on=W.includes(w);h+=`<button class="chip${on?' on':''}" data-act="lw" data-v="${w}" aria-pressed="${on}"><b>Uke ${isoWeek(pd(w))}</b><span>${week(w).filter(x=>x&&x!=='rest').length} middager</span></button>`}
-  h+=`</div><div class="muted">${done} av ${tot} i kurven</div><div class="bar"><i style="width:${tot?Math.round(done/tot*100):0}%"></i></div>`;
+  let tc=0,miss=0;if(sb)for(const it of L.out){if(S.checked[it.key])continue;const c=listCost(it);if(c==null)miss++;else tc+=c}
+  h+=`</div>${sb?(tc>0?`<div class="total"><b>Ca. ${kr(tc)}</b> igjen å handle${miss?`<span class="muted"> · ${miss} varer uten pris</span>`:''}</div>`:`<p class="muted">Trykk «Finn pris» på en vare for å se hva handelen koster.</p>`):''}<div class="muted">${done} av ${tot} i kurven</div><div class="bar"><i style="width:${tot?Math.round(done/tot*100):0}%"></i></div>`;
   h+=`<form class="form" data-form="extra"><input type="text" id="newextra" placeholder="Legg til noe, f.eks. bleier" aria-label="Ny vare" autocomplete="off"><button class="btn pri">Legg til</button></form>`;
   let cur='';
   for(const it of L.out){if(it.c!==cur){cur=it.c;h+=`<div class="cat">${esc(CATN[cur]||'Annet')}</div>`}
     const on=!!S.checked[it.key];
-    h+=`<label class="item${on?' done':''}"><input type="checkbox" data-act="check" data-k="${esc(it.key)}"${on?' checked':''}><span class="grow"><span class="nm">${esc(it.n)}</span>${it.q?` <span class="q">${esc(it.q)}</span>`:''}${it.why?`<span class="why">${esc(it.why)}</span>`:''}</span>${it.extra?`<button type="button" class="x" data-act="delextra" data-id="${esc(it.extra)}" aria-label="Fjern ${esc(it.n)}">×</button>`:''}</label>`}
+    const pc=sb?listCost(it):null;
+    h+=`<div class="item${on?' done':''}"><label class="grow"><input type="checkbox" data-act="check" data-k="${esc(it.key)}"${on?' checked':''}><span class="grow"><span class="nm">${esc(it.n)}</span>${it.q?` <span class="q">${esc(it.q)}</span>`:''}${it.why?`<span class="why">${esc(it.why)}</span>`:''}</span></label>${sb?(pc!=null?`<button type="button" class="pchip on" data-act="openpick" data-k="${esc(norm(it.n))}" data-n="${esc(it.n)}">${kr(pc)}</button>`:chip(it.n)):''}${it.extra?`<button type="button" class="x" data-act="delextra" data-id="${esc(it.extra)}" aria-label="Fjern ${esc(it.n)}">×</button>`:''}</div>${vPick(norm(it.n),it.n)}`}
   if(L.bought)h+=`<p class="muted">${L.bought} ingredienser til disse ukene er allerede handlet. <button class="btn sm" data-act="unbuy">Vis dem igjen</button></p>`;
   if(!tot)h+=`<p class="muted">Listen er tom. Velg middager på Ukemeny eller merk varer som lite igjen.</p>`;
   if(L.fz.length){h+=`<h2>Ta fra fryseren</h2><p class="muted">Dette har dere i fryseren. Trykk Tatt ut når dere tar det fram, så telles det ned.</p>`;
@@ -145,10 +187,12 @@ function vFryser(){
   return h;
 }
 function vRetter(){
-  let h=`<h2>Våre retter</h2><p class="muted">${S.dishes.length} retter. Trykk på en rett for å se og endre ingrediensene.</p>`;
+  let h=`<h2>Våre retter</h2><p class="muted">${S.dishes.length} retter. Trykk på en rett for å se og endre ingredienser, mengder og priser.</p>`;
+  if(sb){const n=Object.keys(S.prices).length;h+=`<div class="card"><b>Priser fra Kassalapp</b><div class="muted">${n} varer har pris. Mengder i g, kg, dl, l eller stk gir mest nøyaktig pris per rett. Coop- og Rema-priser kan være gamle, datoen vises ved hver vare.</div>${n?`<div class="btns"><button class="btn sm" data-act="refreshprices">${esc(ui.refreshMsg||'Oppdater priser')}</button></div>`:''}</div>`}
   h+=S.dishes.map(d=>{const o=ui.open===d.id;
-    let s=`<div class="dish" id="dish-${esc(d.id)}"><button data-act="open" data-id="${esc(d.id)}" aria-expanded="${o}">${esc(d.name)}<span>${d.ings.length} ingredienser</span></button>`;
-    if(o){s+=d.ings.map((g,i)=>`<div class="ing"><span class="q">${esc(g.q||'')}</span><span class="grow">${esc(g.n)}${fzFor(g.n)?' <span class="tag">i fryseren</span>':''}</span><button class="x" data-act="deling" data-id="${esc(d.id)}" data-i="${i}" aria-label="Fjern ${esc(g.n)}">×</button></div>`).join('');
+    let s=`<div class="dish" id="dish-${esc(d.id)}"><button data-act="open" data-id="${esc(d.id)}" aria-expanded="${o}">${esc(d.name)}<span>${(()=>{if(!sb)return d.ings.length+' ingredienser';const c=dishCost(d);return c.ok?`ca. ${kr(c.sum)}${c.miss?' *':''}`:d.ings.length+' ingredienser'})()}</span></button>`;
+    if(o&&sb){const c=dishCost(d);s+=`<div class="muted">${c.ok?`Ca. ${kr(c.sum)} for retten, ${kr(c.sum/3)} per porsjon.`:'Ingen priser ennå.'}${c.miss?` ${c.miss} ingredienser mangler pris eller mengde i g, dl eller stk.`:''}</div>`}
+    if(o){s+=d.ings.map((g,i)=>{const p=priceOf(g.n),c=cost(parseQ(g.q),p,false);return `<div class="ing"><input class="qin" type="text" id="q-${esc(d.id)}-${i}" value="${esc(g.q||'')}" data-act="setq" data-id="${esc(d.id)}" data-i="${i}" aria-label="Mengde ${esc(g.n)}" placeholder="mengde"><span class="grow">${esc(g.n)}${fzFor(g.n)?' <span class="tag">i fryseren</span>':''}${p&&c==null&&g.q?'<small class="why">Pris ukjent for denne mengden</small>':''}</span>${sb?(p&&c!=null?`<button type="button" class="pchip on" data-act="openpick" data-k="${esc(norm(g.n))}" data-n="${esc(g.n)}">${kr(c)}</button>`:chip(g.n)):''}<button class="x" data-act="deling" data-id="${esc(d.id)}" data-i="${i}" aria-label="Fjern ${esc(g.n)}">×</button></div>${vPick(norm(g.n),g.n)}`}).join('');
       s+=`<form class="form three" data-form="ing" data-id="${esc(d.id)}"><input type="text" id="ingn-${esc(d.id)}" placeholder="Ingrediens" aria-label="Ingrediens" autocomplete="off"><input type="text" id="ingq-${esc(d.id)}" placeholder="Mengde" aria-label="Mengde" autocomplete="off"><button class="btn">Legg til</button></form>`;
       s+=`<div class="btns"><button class="btn sm pri" data-act="addweek" data-id="${esc(d.id)}">Sett på uke ${isoWeek(pd(ui.ws))}</button><button class="btn sm" data-act="deldish" data-id="${esc(d.id)}">${ui.confirm==='del'+d.id?'Trykk igjen for å slette':'Slett retten'}</button></div>`}
     return s+'</div>'}).join('');
@@ -191,10 +235,19 @@ function suggest(s,ws){
   for(let i=0;i<7;i++)if(!days[i])days[i]=pool.shift()?.id??null;
 }
 app.addEventListener('click',async e=>{
-  const b=e.target.closest('[data-act]');if(!b||b.tagName==='SELECT'||b.type==='checkbox')return;
+  const b=e.target.closest('[data-act]');if(!b||b.tagName==='SELECT'||b.tagName==='INPUT')return;
   const a=b.dataset.act,id=b.dataset.id,ws=ui.ws;
   const twice=k=>{if(ui.confirm===k){ui.confirm=null;return true}ui.confirm=k;render();return false};
   if(a==='tab')return setTab(b.dataset.v);
+  if(a==='openpick'){e.preventDefault();const k=b.dataset.k;if(pick&&pick.k===k){pick=null;return render()}pick={k,name:b.dataset.n,q:b.dataset.n,res:null,busy:false,err:''};doSearch(b.dataset.n);return}
+  if(a==='closepick'){pick=null;return render()}
+  if(a==='setprice'){const p=pick?.res?.[+b.dataset.i];if(!p)return;const k=pick.k;pick=null;return act(s=>{s.prices[k]={...p}})}
+  if(a==='unprice'){const k=b.dataset.k;pick=null;return act(s=>{delete s.prices[k]})}
+  if(a==='refreshprices'){const eans=[...new Set(Object.values(S.prices).map(p=>p.ean).filter(Boolean))];ui.refreshMsg='Oppdaterer …';render();
+    try{const by={};for(let i=0;i<eans.length;i+=40){const d=await kassal({action:'ean',eans:eans.slice(i,i+40)});Object.assign(by,d.byEan||{})}
+      let n=0;act(s=>{for(const[k,p]of Object.entries(s.prices)){const list=by[p.ean];if(!list||!list.length)continue;const same=list.find(x=>x.storeCode&&x.storeCode===p.storeCode)||list.slice().sort((a,b)=>a.price-b.price)[0];
+        s.prices[k]={...p,price:same.price,unitPrice:same.unitPrice??p.unitPrice,store:same.store,storeCode:same.storeCode,date:same.date};n++}});ui.refreshMsg=`Oppdatert ${n} priser`}
+    catch(err){ui.refreshMsg='Feil: '+err.message}return render()}
   if(a==='wk')return setWs(wsAdd(ws,+b.dataset.v));
   if(a==='goto')return setWs(b.dataset.v);
   if(a==='lw'){const W=listWeeks(),v=b.dataset.v;ui.listW=W.includes(v)?W.filter(x=>x!==v):[...W,v];if(!ui.listW.length)ui.listW=[v];saveUi();return render()}
@@ -234,6 +287,7 @@ app.addEventListener('click',async e=>{
 });
 app.addEventListener('change',e=>{const t=e.target,ws=ui.ws;
   if(t.dataset.act==='day'){const i=+t.dataset.i,v=t.value||null;act(s=>{(s.weeks[ws]||=[null,null,null,null,null,null,null])[i]=v})}
+  if(t.dataset.act==='setq'){const did=t.dataset.id,i=+t.dataset.i,v=t.value.trim();act(s=>{const g=s.dishes.find(d=>d.id===did)?.ings[i];if(g)g.q=v})}
   if(t.dataset.act==='check'){const k=t.dataset.k,on=t.checked;act(s=>{if(on)s.checked[k]=true;else delete s.checked[k]})}
 });
 app.addEventListener('submit',async e=>{
@@ -243,6 +297,7 @@ app.addEventListener('submit',async e=>{
     if(error){authMsg=/confirm/i.test(error.message)?'E-posten er ikke bekreftet ennå. Sjekk innboksen.':'Feil e-post eller passord.';return render()}
     user=data.user;return startSync()}
   const refocus=()=>{const inp=f.querySelector('input');if(inp){const id=inp.id;setTimeout(()=>document.getElementById(id)?.focus(),0)}};
+  if(k==='pick'){const q=val('pickq');if(q)doSearch(q);return}
   if(k==='extra'){const n=val('newextra');if(n)act(s=>s.extra.push({id:nid(s,'x'),n,c:guess(n)}))}
   if(k==='basics'||k==='pantry'){const n=val(k==='basics'?'newbasic':'newpantry');if(n)act(s=>s[k].push({id:nid(s,k[0]),n,c:guess(n),s:'har'}))}
   if(k==='freezer'){const n=val('fzn'),size=val('fzs'),q=parseInt(val('fzq'))||1;if(n)act(s=>{const ex=s.freezer.find(x=>norm(x.n)===norm(n)&&norm(x.size||'')===norm(size));if(ex)ex.qty+=q;else s.freezer.push({id:nid(s,'f'),n,size,qty:q,min:0,c:guess(n)==='annet'?'frys':guess(n)})})}

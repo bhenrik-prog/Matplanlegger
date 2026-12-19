@@ -7,3 +7,7 @@ En liten installerbar webapp (PWA) for å planlegge middager uke for uke, lage h
 - Uten Supabase-oppsett i `config.js` lagrer appen bare lokalt på telefonen.
 
 På iPhone: åpne siden i Safari, trykk Del og velg «Legg til på Hjem-skjerm».
+
+## Priser fra Kassalapp
+
+`supabase/functions/kassal/index.ts` er en Edge Function som henter priser fra Kassalapp sitt API. API-nøkkelen ligger som hemmeligheten `KASSAL_API_KEY` i Supabase og er aldri i appen. Bare innloggede medlemmer kan bruke funksjonen.
