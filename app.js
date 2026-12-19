@@ -100,8 +100,12 @@ function vPick(k,name){
   if(cur)h+=`<div class="muted">Koblet til: ${esc(cur.name)}${cur.store?' · '+esc(cur.store):''} · ${kr(cur.price)} <button type="button" class="link" data-act="unprice" data-k="${esc(k)}">fjern</button></div>`;
   if(pick.busy)h+=`<p class="muted">Henter priser …</p>`;
   if(pick.err)h+=`<p class="err">${esc(pick.err)}</p>`;
-  if(pick.res){if(!pick.res.length&&!pick.busy)h+=`<p class="muted">Ingen treff. Prøv et kortere søkeord.</p>`;
-    h+=pick.res.slice(0,15).map((p,i)=>{const a=age(p.date);return `<button type="button" class="res" data-act="setprice" data-i="${i}"><span class="grow"><b>${esc(p.name)}</b><small>${esc([p.brand,p.weight?p.weight+' '+(p.weightUnit||''):'' ,p.store].filter(Boolean).join(' · '))}</small>${a!=null&&a>45?`<small class="old">Pris fra ${esc(fmtDate(p.date))}</small>`:''}</span><span class="pr"><b>${kr(p.price)}</b>${p.unitPrice?`<small>${kr(p.unitPrice)}/${p.weightUnit==='stk'?'stk':(p.weightUnit==='ml'||p.weightUnit==='l'||p.weightUnit==='cl'||p.weightUnit==='dl')?'l':'kg'}</small>`:''}</span></button>`}).join('')}
+  if(pick.res){const fresh=pick.res.filter(p=>{const a=age(p.date);return a!=null&&a<=60}),old=pick.res.length-fresh.length;
+    const show=pick.showOld?pick.res:fresh;
+    if(!pick.res.length&&!pick.busy)h+=`<p class="muted">Ingen treff. Prøv et kortere søkeord.</p>`;
+    else if(!fresh.length&&!pick.showOld)h+=`<p class="muted">Ingen ferske priser for dette søket. Prøv et annet søkeord.</p>`;
+    if(old)h+=`<p class="muted">${pick.showOld?'Viser også':'Skjuler'} ${old} priser eldre enn 2 måneder. <button type="button" class="link" data-act="toggleold">${pick.showOld?'Skjul dem':'Vis dem'}</button></p>`;
+    h+=show.slice(0,15).map(p=>{const i=pick.res.indexOf(p);const a=age(p.date);return `<button type="button" class="res" data-act="setprice" data-i="${i}"><span class="grow"><b>${esc(p.name)}</b><small>${esc([p.brand,p.weight?p.weight+' '+(p.weightUnit||''):'' ,p.store].filter(Boolean).join(' · '))}</small>${a!=null&&a>45?`<small class="old">Pris fra ${esc(fmtDate(p.date))}</small>`:''}</span><span class="pr"><b>${kr(p.price)}</b>${p.unitPrice?`<small>${kr(p.unitPrice)}/${p.weightUnit==='stk'?'stk':(p.weightUnit==='ml'||p.weightUnit==='l'||p.weightUnit==='cl'||p.weightUnit==='dl')?'l':'kg'}</small>`:''}</span></button>`}).join('')}
   return h+`<button type="button" class="btn sm" data-act="closepick">Lukk</button></div>`;
 }
 const chip=(name)=>{if(!sb)return '';const k=norm(name),p=S.prices[k];return `<button type="button" class="pchip${p?' on':''}" data-act="openpick" data-k="${esc(k)}" data-n="${esc(name)}" aria-label="${p?'Endre pris for ':'Finn pris for '}${esc(name)}">${p?kr(p.price):'Finn pris'}</button>`};
@@ -241,6 +245,7 @@ app.addEventListener('click',async e=>{
   if(a==='tab')return setTab(b.dataset.v);
   if(a==='openpick'){e.preventDefault();const k=b.dataset.k;if(pick&&pick.k===k){pick=null;return render()}pick={k,name:b.dataset.n,q:b.dataset.n,res:null,busy:false,err:''};doSearch(b.dataset.n);return}
   if(a==='closepick'){pick=null;return render()}
+  if(a==='toggleold'){if(pick){pick.showOld=!pick.showOld;render()}return}
   if(a==='setprice'){const p=pick?.res?.[+b.dataset.i];if(!p)return;const k=pick.k;pick=null;return act(s=>{s.prices[k]={...p}})}
   if(a==='unprice'){const k=b.dataset.k;pick=null;return act(s=>{delete s.prices[k]})}
   if(a==='refreshprices'){const eans=[...new Set(Object.values(S.prices).map(p=>p.ean).filter(Boolean))];ui.refreshMsg='Oppdaterer …';render();
