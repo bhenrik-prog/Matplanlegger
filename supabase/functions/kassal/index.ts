@@ -43,7 +43,10 @@ async function kassal(path: string) {
   const r = await fetch(API + path, {
     headers: { Authorization: `Bearer ${Deno.env.get("KASSAL_API_KEY")}`, Accept: "application/json" },
   });
-  if (!r.ok) throw new Error(`Kassalapp svarte ${r.status}`);
+  if (!r.ok) {
+    const t = (await r.text().catch(() => "")).slice(0, 200);
+    throw new Error(`Kassalapp svarte ${r.status}${t ? ": " + t : ""}`);
+  }
   const v = await r.json();
   cache.set(path, { t: Date.now(), v });
   return v;
@@ -70,7 +73,7 @@ Deno.serve(async (req) => {
     if (body.action === "search") {
       const q = String(body.q ?? "").trim().slice(0, 80);
       if (!q) return new Response(JSON.stringify({ items: [] }), { headers: h });
-      const v: any = await kassal(`/products?search=${encodeURIComponent(q)}&size=30&exclude_without_ean=true`);
+      const v: any = await kassal(`/products?search=${encodeURIComponent(q)}&size=30&exclude_without_ean=1`);
       const items = (v?.data ?? []).map((p: any) => slim(p)).filter((p: any) => p.price != null);
       return new Response(JSON.stringify({ items }), { headers: h });
     }
