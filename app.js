@@ -90,8 +90,16 @@ let pick=null;/* {k,name,q,res,busy,err} */
 async function kassal(body){if(!sb||!user)throw new Error('Logg inn for å hente priser');const{data,error}=await sb.functions.invoke('kassal',{body});
   if(error){let m=error.message;try{const j=await error.context?.json?.();if(j?.error)m=j.error}catch(e){}throw new Error(m)}if(data?.error)throw new Error(data.error);return data}
 async function doSearch(q){if(!pick)return;pick.q=q;pick.busy=true;pick.err='';render();
-  try{const d=await kassal({action:'search',q});if(pick&&pick.q===q){pick.res=(d.items||[]).sort((a,b)=>(a.unitPrice??1e9)-(b.unitPrice??1e9))}}catch(e){if(pick)pick.err=e.message}
+  try{const d=await kassal({action:'search',q});if(pick&&pick.q===q){const all=(d.items||[]).map(p=>({...p,rel:relevance(q,p.name)}));pick.all=all;pick.res=all.filter(p=>p.rel>0).sort((a,b)=>b.rel-a.rel||(a.unitPrice??1e9)-(b.unitPrice??1e9))}}catch(e){if(pick)pick.err=e.message}
   if(pick){pick.busy=false;render()}}
+const NOISE=['burger','pizza','baguett','baguette','salat','suppe','gryte','wrap','sandwich','pai','paté','postei','snacks','chips','kake','kjeks','saus','dressing','marinert','ferdigrett','middag','lasagne','taco','spread','smørepålegg','pålegg','godteri','sjokolade','is','yoghurt','juice','drikk','smoothie','krydder','buljong','fond','pulver','mix','miks','topping','barnemat','grøt','fylt','fylling','kaker','boller','røre'];
+const words=s=>norm(s).replace(/[^\p{L}\p{N} ]/gu,' ').split(' ').filter(Boolean);
+function relevance(q,name){const qw=words(q).filter(w=>w.length>1&&!['eller','og','med','i','fersk','frisk'].includes(w));const nw=words(name);if(!qw.length||!nw.length)return 0;
+  const hit=w=>nw.findIndex(x=>x===w||(x.startsWith(w)&&x.length-w.length<=3)||(w.startsWith(x)&&w.length-x.length<=2&&x.length>2));
+  const loose=w=>nw.findIndex(x=>x.length>w.length+2&&(x.startsWith(w)||x.endsWith(w)));
+  let sc=0;for(const w of qw){const i=hit(w);if(i>=0){sc+=i===0?4:i<=2?2:1;continue}const j=loose(w);if(j<0)return 0;sc+=j===0?2:1}
+  for(const n of NOISE)if(!qw.includes(n)&&(n.includes(' ')?norm(name).includes(n):nw.some(x=>x===n||x.endsWith(n)&&x.length>n.length+2)))sc-=4;
+  return sc}
 const age=d=>{const t=Date.parse(d);return isNaN(t)?null:Math.floor((Date.now()-t)/864e5)};
 const fmtDate=d=>{const t=new Date(d);return isNaN(t)?'':`${t.getDate()}. ${MON[t.getMonth()]} ${t.getFullYear()}`};
 function vPick(k,name){
@@ -102,7 +110,7 @@ function vPick(k,name){
   if(pick.err)h+=`<p class="err">${esc(pick.err)}</p>`;
   if(pick.res){const fresh=pick.res.filter(p=>{const a=age(p.date);return a!=null&&a<=60}),old=pick.res.length-fresh.length;
     const show=pick.showOld?pick.res:fresh;
-    if(!pick.res.length&&!pick.busy)h+=`<p class="muted">Ingen treff. Prøv et kortere søkeord.</p>`;
+    if(!pick.res.length&&!pick.busy)h+=`<p class="muted">Fant ingen varer som passer til «${esc(pick.q)}». Prøv et annet eller mer presist søkeord, f.eks. «reker i skall» eller «kokte reker».</p>`;
     else if(!fresh.length&&!pick.showOld)h+=`<p class="muted">Ingen ferske priser for dette søket. Prøv et annet søkeord.</p>`;
     if(old)h+=`<p class="muted">${pick.showOld?'Viser også':'Skjuler'} ${old} priser eldre enn 2 måneder. <button type="button" class="link" data-act="toggleold">${pick.showOld?'Skjul dem':'Vis dem'}</button></p>`;
     h+=show.slice(0,15).map(p=>{const i=pick.res.indexOf(p);const a=age(p.date);return `<button type="button" class="res" data-act="setprice" data-i="${i}"><span class="grow"><b>${esc(p.name)}</b><small>${esc([p.brand,p.weight?p.weight+' '+(p.weightUnit||''):'' ,p.store].filter(Boolean).join(' · '))}</small>${a!=null&&a>45?`<small class="old">Pris fra ${esc(fmtDate(p.date))}</small>`:''}</span><span class="pr"><b>${kr(p.price)}</b>${p.unitPrice?`<small>${kr(p.unitPrice)}/${p.weightUnit==='stk'?'stk':(p.weightUnit==='ml'||p.weightUnit==='l'||p.weightUnit==='cl'||p.weightUnit==='dl')?'l':'kg'}</small>`:''}</span></button>`}).join('')}
@@ -243,7 +251,7 @@ app.addEventListener('click',async e=>{
   const a=b.dataset.act,id=b.dataset.id,ws=ui.ws;
   const twice=k=>{if(ui.confirm===k){ui.confirm=null;return true}ui.confirm=k;render();return false};
   if(a==='tab')return setTab(b.dataset.v);
-  if(a==='openpick'){e.preventDefault();const k=b.dataset.k;if(pick&&pick.k===k){pick=null;return render()}pick={k,name:b.dataset.n,q:b.dataset.n,res:null,busy:false,err:''};doSearch(b.dataset.n);return}
+  if(a==='openpick'){e.preventDefault();const k=b.dataset.k;if(pick&&pick.k===k){pick=null;return render()}const q0=b.dataset.n.split(/,| eller /)[0].trim()||b.dataset.n;pick={k,name:b.dataset.n,q:q0,res:null,busy:false,err:''};doSearch(q0);return}
   if(a==='closepick'){pick=null;return render()}
   if(a==='toggleold'){if(pick){pick.showOld=!pick.showOld;render()}return}
   if(a==='setprice'){const p=pick?.res?.[+b.dataset.i];if(!p)return;const k=pick.k;pick=null;return act(s=>{s.prices[k]={...p}})}

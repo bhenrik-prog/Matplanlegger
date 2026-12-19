@@ -73,7 +73,7 @@ Deno.serve(async (req) => {
     if (body.action === "search") {
       const q = String(body.q ?? "").trim().slice(0, 80);
       if (!q) return new Response(JSON.stringify({ items: [] }), { headers: h });
-      const v: any = await kassal(`/products?search=${encodeURIComponent(q)}&size=30&exclude_without_ean=1`);
+      const v: any = await kassal(`/products?search=${encodeURIComponent(q)}&size=100&exclude_without_ean=1`);
       const items = (v?.data ?? []).map((p: any) => slim(p)).filter((p: any) => p.price != null);
       return new Response(JSON.stringify({ items }), { headers: h });
     }
