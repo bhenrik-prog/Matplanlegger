@@ -32,7 +32,7 @@ if(ui.ws<wsAdd(TODAYWS,-8))ui.ws=TODAYWS;
 const saveUi=()=>{try{localStorage.setItem('mp2-ui',JSON.stringify({tab:ui.tab,ws:ui.ws,listW:ui.listW}))}catch(e){}};
 const cache=()=>{try{localStorage.setItem(LS,JSON.stringify({S,base,uid:user?.id||null}))}catch(e){}};
 const nid=(s,p)=>p+(s.nid=(s.nid||100)+1);
-function act(fn){if(!S)return;try{fn(S)}catch(e){console.error(e)}S.updated=new Date().toISOString();queue.push(fn);cache();ui.confirm=null;render();
+function act(fn){if(!S)return;const before=pushOn()?pushSnap():null;try{fn(S)}catch(e){console.error(e)}if(before)pushTrack(before);S.updated=new Date().toISOString();queue.push(fn);cache();ui.confirm=null;render();
   if(sb&&user){status='Lagrer …';clearTimeout(timer);timer=setTimeout(sync,600)}else{queue=[]}}
 async function fetchRemote(){const{data,error}=await sb.from('app_state').select('data,version').eq('id',CFG.stateId||'hjem').maybeSingle();if(error)throw error;return data}
 async function sync(){
@@ -51,11 +51,57 @@ async function sync(){
   if(queue.length)setTimeout(sync,5000);
 }
 async function pull(){if(!sb||!user||queue.length||syncing)return;try{const r=await fetchRemote();if(r&&r.version!==base){S=fix(r.data);base=r.version;cache();render()}}catch(e){}}
+/* ---------- push-varsel når handlelisten endres ---------- */
+const PK='mp2-push-pending',PUSHW=()=>[0,1,2,3,4].map(i=>wsAdd(TODAYWS,i));
+let pushSub=null,pushT=null,pushDone=0,tok=null;
+const pushOn=()=>!!(sb&&user);
+const pushSnap=()=>{const m=new Map();try{for(const it of buildList(PUSHW()).out)m.set(it.key,it.n)}catch(e){}return m};
+const pushPend=()=>{try{return JSON.parse(localStorage.getItem(PK)||'null')}catch(e){return null}};
+function pushTrack(before){const after=pushSnap(),p=pushPend()||{a:{},r:{},d:0};
+  for(const[k,n]of after)if(!before.has(k)){if(p.r[k])delete p.r[k];else p.a[k]=n}
+  if(pushDone){p.d+=pushDone;pushDone=0}
+  else for(const[k,n]of before)if(!after.has(k)){if(p.a[k])delete p.a[k];else p.r[k]=n}
+  if(!Object.keys(p.a).length&&!Object.keys(p.r).length&&!p.d){try{localStorage.removeItem(PK)}catch(e){}return}
+  try{localStorage.setItem(PK,JSON.stringify(p))}catch(e){}
+  clearTimeout(pushT);pushT=setTimeout(()=>pushFlush(false),90000)}
+/* Sender én samlet beskjed: 1,5 min etter siste endring, eller med en gang appen lukkes. */
+async function pushFlush(closing){clearTimeout(pushT);const p=pushPend();if(!p||!pushOn()||!tok)return;
+  try{localStorage.removeItem(PK)}catch(e){}
+  const body=JSON.stringify({action:'changed',added:Object.values(p.a),removed:Object.values(p.r),done:p.d});
+  try{const r=await fetch(CFG.supabaseUrl+'/functions/v1/varsle',{method:'POST',keepalive:closing,headers:{'Content-Type':'application/json',apikey:CFG.supabaseKey,Authorization:'Bearer '+tok},body});if(!r.ok&&r.status!==403)throw new Error(r.status)}
+  catch(e){if(!closing){const q=pushPend()||{a:{},r:{},d:0};Object.assign(q.a,p.a);Object.assign(q.r,p.r);q.d+=p.d;try{localStorage.setItem(PK,JSON.stringify(q))}catch(_){}pushT=setTimeout(()=>pushFlush(false),60000)}}}
+async function varsle(body){const{data,error}=await sb.functions.invoke('varsle',{body});
+  if(error){let m=error.message;try{const j=await error.context?.json?.();if(j?.error)m=j.error}catch(e){}throw new Error(m)}if(data?.error)throw new Error(data.error);return data}
+const b64u=s=>{const b=atob((s+'==='.slice((s.length+3)%4)).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const canPush='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window&&location.protocol==='https:';
+async function pushInit(){if(!canPush||!pushOn())return;try{const reg=await navigator.serviceWorker.ready;pushSub=await reg.pushManager.getSubscription();
+  if(pushSub&&Notification.permission==='granted')varsle({action:'subscribe',sub:pushSub.toJSON()}).catch(()=>{});render()}catch(e){}}
+async function pushEnable(){ui.pushMsg='Slår på …';render();
+  try{const perm=await Notification.requestPermission();
+    if(perm!=='granted')throw new Error(perm==='denied'?'Varsler er avslått. Slå dem på i Innstillinger på telefonen.':'Varsler ble ikke slått på.');
+    const reg=await navigator.serviceWorker.ready;const{key}=await varsle({action:'key'});
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(key)});
+    await varsle({action:'subscribe',sub:sub.toJSON()});pushSub=sub;ui.pushMsg='Varsler er på. Trykk Send testvarsel for å sjekke.'}
+  catch(e){ui.pushMsg='Feil: '+(e.message||e)}render()}
+async function pushDisable(){try{if(pushSub){const ep=pushSub.endpoint;await pushSub.unsubscribe();await varsle({action:'unsubscribe',endpoint:ep})}ui.pushMsg='Varsler er slått av på denne telefonen.'}catch(e){ui.pushMsg='Feil: '+(e.message||e)}pushSub=null;render()}
+async function pushTest(){ui.pushMsg='Sender …';render();try{const d=await varsle({action:'test'});ui.pushMsg=d.sent?'Testvarsel sendt. Det kommer om noen sekunder.':'Fant ikke denne telefonen. Slå varsler av og på igjen.'}catch(e){ui.pushMsg='Feil: '+(e.message||e)}render()}
+function vPush(){if(!pushOn())return '';let t,btn='';
+  if(!canPush)t=isIOS&&!standalone?'På iPhone må appen ligge på Hjem-skjermen: trykk Del i Safari og velg «Legg til på Hjem-skjerm». Åpne den derfra og slå på varsler her.':'Denne nettleseren støtter ikke varsler.';
+  else if(Notification.permission==='denied')t='Varsler er avslått for appen. Slå dem på i Innstillinger på telefonen (Varslinger, Matplan).';
+  else if(pushSub&&Notification.permission==='granted'){t='Varsler er på. Du får beskjed når den andre endrer handlelisten.';btn=`<button class="btn sm" data-act="pushtest">Send testvarsel</button><button class="btn sm" data-act="pushoff">Slå av</button>`}
+  else{t='Få beskjed på telefonen når den andre legger til eller fjerner noe på handlelisten.';btn=`<button class="btn sm pri" data-act="pushon">Slå på varsler</button>`}
+  return `<div class="card"><b>Varsel på telefonen</b><div class="muted">${esc(t)}</div>${btn?`<div class="btns">${btn}</div>`:''}${ui.pushMsg?`<div class="muted" aria-live="polite">${esc(ui.pushMsg)}</div>`:''}</div>`}
+addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&pushPend())pushFlush(true)});
+addEventListener('pagehide',()=>{if(pushPend())pushFlush(true)});
+
 async function startSync(){
   status='Henter …';render();
   try{const r=await fetchRemote();if(!r){S=S||fix({});status='Fant ingen data. Kjør oppsettet i Supabase først.'}else{S=fix(r.data);base=r.version;status=''}}
   catch(e){status='Kunne ikke hente: '+(e.message||e)+(S?' (viser lagret kopi)':'')}
-  if(!S)S=fix({});cache();render();
+  if(!S)S=fix({});cache();render();pushInit();if(pushPend())pushFlush(false);
   sb.channel('state').on('postgres_changes',{event:'UPDATE',schema:'public',table:'app_state'},p=>{const n=p.new;if(n&&n.id===(CFG.stateId||'hjem')&&n.version>base&&!queue.length&&!syncing){S=fix(n.data);base=n.version;cache();render()}}).subscribe();
 }
 addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
@@ -177,7 +223,7 @@ function vListe(){
   h+=`<div class="btns"><button class="btn pri" data-act="done">${ui.confirm==='done'?'Trykk igjen for å bekrefte':'Ferdig handlet'}</button><button class="btn" data-act="copy">Kopier listen</button></div>`;
   h+=`<p class="muted">Ferdig handlet fjerner det som er krysset av, setter faste varer til Har og fyller opp fryseren.</p>`;
   if(ui.copy)h+=`<p class="muted">${esc(ui.copyMsg||'')}</p><textarea readonly aria-label="Listen som tekst">${esc(ui.copy)}</textarea>`;
-  return h;
+  return h+vPush();
 }
 const seg=(kind,o)=>`<div class="seg" role="group" aria-label="Status ${esc(o.n)}">${['har','lite','tomt'].map(s=>`<button class="${s}" aria-pressed="${o.s===s}" data-act="status" data-kind="${kind}" data-id="${esc(o.id)}" data-v="${s}">${s==='har'?'Har':s==='lite'?'Lite':'Tomt'}</button>`).join('')}</div>`;
 function vLager(){
@@ -251,6 +297,9 @@ app.addEventListener('click',async e=>{
   const a=b.dataset.act,id=b.dataset.id,ws=ui.ws;
   const twice=k=>{if(ui.confirm===k){ui.confirm=null;return true}ui.confirm=k;render();return false};
   if(a==='tab')return setTab(b.dataset.v);
+  if(a==='pushon')return pushEnable();
+  if(a==='pushoff')return pushDisable();
+  if(a==='pushtest')return pushTest();
   if(a==='openpick'){e.preventDefault();const k=b.dataset.k;if(pick&&pick.k===k){pick=null;return render()}const q0=b.dataset.n.split(/,| eller /)[0].trim()||b.dataset.n;pick={k,name:b.dataset.n,q:q0,res:null,busy:false,err:''};doSearch(q0);return}
   if(a==='closepick'){pick=null;return render()}
   if(a==='toggleold'){if(pick){pick.showOld=!pick.showOld;render()}return}
@@ -272,6 +321,7 @@ app.addEventListener('click',async e=>{
   if(a==='missing')return act(s=>{const p=s.pantry.find(p=>p.id===id);if(p)p.s='tomt'});
   if(a==='takeout'){const k=b.dataset.k,wss=b.dataset.ws.split(',');return act(s=>{const f=s.freezer.find(x=>x.id===id);if(f&&f.qty>0)f.qty--;for(const w of wss)(s.bought[w]||={})[k]=true})}
   if(a==='done'){if(!twice('done'))return;const W=listWeeks(),L=buildList(W),map=Object.fromEntries(L.out.map(i=>[i.key,i]));
+    pushDone=pushOn()?(L.out.filter(i=>S.checked[i.key]).length||1):0;
     return act(s=>{for(const key of Object.keys(s.checked)){const t=key[0],v=key.slice(2);
       if(t==='b'){const o=s.basics.find(x=>x.id===v);if(o)o.s='har'}
       if(t==='p'){const o=s.pantry.find(x=>x.id===v);if(o)o.s='har'}
@@ -293,7 +343,7 @@ app.addEventListener('click',async e=>{
   if(a==='deling'){const i=+b.dataset.i;return act(s=>{s.dishes.find(d=>d.id===id)?.ings.splice(i,1)})}
   if(a==='addweek'){const i=week(ws).findIndex(x=>!x);if(i<0){b.textContent='Uka er full';return}act(s=>{(s.weeks[ws]||=[null,null,null,null,null,null,null])[i]=id});return}
   if(a==='deldish'){if(twice('del'+id))act(s=>{s.dishes=s.dishes.filter(d=>d.id!==id);for(const w of Object.values(s.weeks))w.forEach((x,i)=>{if(x===id)w[i]=null})});return}
-  if(a==='logout'){await sb.auth.signOut();user=null;S=null;try{localStorage.removeItem(LS)}catch(e){}return render()}
+  if(a==='logout'){if(pushSub)await pushDisable();try{localStorage.removeItem(PK)}catch(e){}await sb.auth.signOut();user=null;S=null;try{localStorage.removeItem(LS)}catch(e){}return render()}
   if(a==='signup'){const em=document.getElementById('em').value.trim(),pw=document.getElementById('pw').value;if(!em||pw.length<8){authMsg='Skriv e-post og et passord på minst 8 tegn.';return render()}
     authBusy=true;render();const{data,error}=await sb.auth.signUp({email:em,password:pw});authBusy=false;
     authMsg=error?'Feil: '+error.message:(data.session?'':'Sjekk e-posten og trykk på bekreftelseslenken, kom så tilbake hit og logg inn.');if(data?.session){user=data.session.user;startSync()}render()}
@@ -327,9 +377,11 @@ app.addEventListener('touchend',e=>{if(tx===null)return;const dx=e.changedTouche
 try{const c=JSON.parse(localStorage.getItem(LS)||'null');if(c&&c.S){S=fix(c.S);base=c.base||0}}catch(e){}
 if(CFG.supabaseUrl&&CFG.supabaseKey&&window.supabase){
   sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true}});
-  sb.auth.getSession().then(({data})=>{user=data.session?.user||null;if(user)startSync();else{S=null;render()}});
-  sb.auth.onAuthStateChange((ev,session)=>{if(ev==='SIGNED_OUT'){user=null;render()}});
+  sb.auth.getSession().then(({data})=>{tok=data.session?.access_token||null;user=data.session?.user||null;if(user)startSync();else{S=null;render()}});
+  sb.auth.onAuthStateChange((ev,session)=>{tok=session?.access_token||null;if(ev==='SIGNED_OUT'){user=null;render()}});
 }else{if(!S)S=fix(window.MP_SEED||{});}
+if(location.hash==='#handle'){ui.tab='liste';history.replaceState(null,'',location.pathname+location.search)}
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data?.tab)setTab(e.data.tab)});
 render();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
