@@ -1,5 +1,5 @@
-const C='matplan-v7';
-const FILES=['./','index.html','app.css?v=7','app.js?v=7','config.js?v=7','vendor/supabase-2.119.2.js','manifest.webmanifest','icon-192.png','icon-180.png'];
+const C='matplan-v8';
+const FILES=['./','index.html','app.css?v=8','app.js?v=8','config.js?v=8','vendor/supabase-2.119.2.js','manifest.webmanifest','icon-192.png','icon-180.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 // Nett først for appens egne filer (nye versjoner kommer med en gang), cache når du er frakoblet.
