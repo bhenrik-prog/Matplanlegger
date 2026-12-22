@@ -4,8 +4,20 @@ const app=document.getElementById('app');
 const LS='mp2-state';
 const CATS=[['frukt','Frukt og grønt'],['brod','Brød og bakst'],['meieri','Meieri, ost og egg'],['kjott','Kjøtt, fisk og pålegg'],['frys','Frys'],['torr','Pasta, ris og bakevarer'],['herm','Hermetikk, glass og sauser'],['krydder','Krydder og olje'],['drikke','Drikke'],['baby','Baby, hus og hjem'],['annet','Annet']];
 const CATN=Object.fromEntries(CATS);
-const GUESS=[[/bleie|våtserv|vaskepulver|deo|sjampo|tannkrem|papir|truse|sminke/,'baby'],[/frys|frosne|frossen|iskrem/,'frys'],[/melk|fløte|ost|rømme|crème|creme|yoghurt|smør|egg|feta|parmesan/,'meieri'],[/kjøtt|kylling|laks|torsk|fisk|reker|bacon|skinke|salami|pølse|wiener|chorizo|postei|deig|biff|sei|hyse|kolje/,'kjott'],[/brød|rundstyk|lompe|tortilla|loff|baguett|nan|knekkebrød|pizzabunn/,'brod'],[/juice|brus|kaffe|pepsi|saft|vann/,'drikke'],[/pasta|ris$|makaroni|mel$|sukker|müsli|musli|havre|sjokolade|nøtt|frø|rosin|aprikos/,'torr'],[/krydder|salt|pepper|olje|paprikapulver|oregano|karri/,'krydder'],[/saus|tomater|boks|bønner|majo|ketchup|heinz|syltetøy|buljong|kraft|puré|soya|aioli/,'herm'],[/løk|tomat|agurk|salat|paprika|eple|banan|druer|klementin|appelsin|mango|avokado|lime|sitron|gulrot|gulrøtter|potet|brokkoli|sopp|sjampinjong|spinat|bær|hvitløk|ingefær|purre|kål|chili/,'frukt']];
+const GUESS=[[/bleie|våtserv|vaskepulver|deo|sjampo|shampoo|tannkrem|papir|truse|sminke/,'baby'],[/frys|frosne|frossen|iskrem/,'frys'],[/melk|fløte|ost|rømme|crème|creme|yoghurt|smør|egg|feta|parmesan/,'meieri'],[/kjøtt|kylling|laks|torsk|fisk|reker|bacon|skinke|salami|pølse|wiener|chorizo|postei|deig|biff|sei|hyse|kolje/,'kjott'],[/brød|rundstyk|lompe|tortilla|loff|baguett|nan|knekkebrød|pizzabunn/,'brod'],[/juice|brus|kaffe|pepsi|saft|vann/,'drikke'],[/pasta|ris$|makaroni|mel$|sukker|müsli|musli|havre|sjokolade|nøtt|frø|rosin|aprikos/,'torr'],[/krydder|salt|pepper|olje|paprikapulver|oregano|karri/,'krydder'],[/saus|tomater|boks|bønner|majo|ketchup|heinz|syltetøy|buljong|kraft|puré|soya|aioli/,'herm'],[/løk|tomat|agurk|salat|paprika|eple|banan|druer|klementin|appelsin|mango|avokado|lime|sitron|gulrot|gulrøtter|potet|brokkoli|sopp|sjampinjong|spinat|bær|hvitløk|ingefær|purre|kål|chili/,'frukt']];
 const guess=n=>{const s=n.toLowerCase();for(const[r,c]of GUESS)if(r.test(s))return c;return 'annet'};
+/* Kategorier for faste varer i kjøleskapsfanen. Feltet c styrer rekkefølgen i butikken og røres ikke her.
+   o.kat finnes bare når noen har valgt kategori selv. Ellers regnes den ut, så varer uten kat (også fra eldre versjoner av appen) havner riktig. */
+const KATS=[['palegg','Pålegg'],['gront','Grønnsaker'],['bakst','Bakevarer'],['meieri','Meieri'],['torr','Tørrvarer'],['krydder','Krydder'],['diverse','Diverse']];
+const KATN=Object.fromEntries(KATS);
+const KGUESS=[[/bleie|serviett|vaske|oppvask|såpe|(^| )deo|sjampo|shampoo|balsam(?!ico)|tann(krem|børste|tråd)|papir|tørkerull|folie|plastpose|søppel|truse|sminke|batteri|lyspære|juice|brus|saft|frossen|frosne|fryst/,'diverse'],
+  [/krydder|(^| )salt( |$)|havsalt|(^| )pepper|(paprika|chili|karri|løks?|ingefær)pulver|(^| )(karri|kanel|oregano|timian|kardemomme|gurkemeie|spisskummen)|olje/,'krydder'],
+  [/salami|skinke|postei|pålegg|syltetøy|majones|(^| )majo( |$)|kaviar|makrell i tomat|nugatti|nutella|honning|peanøttsmør|servelat|fårepølse|spekemat|italiensk salat|rekesalat|prim( |$)/,'palegg'],
+  [/kokosmelk|nudler|müsli|musli|havre|gryn|pasta|spag|makaroni|(^| )ris( |$)|(^| )mel( |$)|(hvete|rug|mais|potet)mel|sukker|gjær|bakepulver|kaffe|(^| )te( |$)|nøtter|rosin|(^| )linser|eddik|balsamico|bønner|hermeti|buljong|puré|ketchup|sennep|saus|sjokolade|kjeks|boks/,'torr'],
+  [/tomat/,'gront'],
+  [/brød|rundstyk|lompe|lefse|tortilla|loff|baguett|(^| )nan|pizzabunn|boller|horn( |$)/,'bakst']];
+const C2K={frukt:'gront',brod:'bakst',meieri:'meieri',torr:'torr',herm:'torr',krydder:'krydder'};
+const katOf=o=>{if(KATN[o.kat])return o.kat;const n=norm(o.n);for(const[r,k]of KGUESS)if(r.test(n))return k;return C2K[o.c]||C2K[guess(n)]||'diverse'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=s=>String(s).toLowerCase().replace(/[^\p{L}\p{N} ,.%/-]/gu,'').replace(/\s+/g,' ').trim();
 const reEsc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -163,15 +175,33 @@ function vPick(k,name){
   return h+`<button type="button" class="btn sm" data-act="closepick">Lukk</button></div>`;
 }
 const chip=(name)=>{if(!sb)return '';const k=norm(name),p=S.prices[k];return `<button type="button" class="pchip${p?' on':''}" data-act="openpick" data-k="${esc(k)}" data-n="${esc(name)}" aria-label="${p?'Endre pris for ':'Finn pris for '}${esc(name)}">${p?kr(p.price):'Finn pris'}</button>`};
+/* Status på faste varer: bare Trenger setter varen på handlelisten. Tomt er kun en merking, men holder ikke varen unna når en rett trenger den.
+   Trenger lagres som lite og Tomt som tom. Verdien tomt er fra eldre versjoner, der den betydde «på listen», så den vises og virker som Trenger. */
+const STATUS=[['har','Har'],['tom','Tomt'],['lite','Trenger']];
+const stOf=o=>o.s==='har'||o.s==='tom'?o.s:'lite',isNeed=o=>stOf(o)==='lite',WHY='Fast vare, trengs';
+/* Ny status gjør et gammelt kryss ugyldig, ellers ville varen dukket opp på listen som allerede lagt i kurven. */
+const setStatus=(s,kind,id,v)=>{const o=s[kind].find(x=>x.id===id);if(!o)return;if(o.s!==v){delete s.checked[kind[0]+':'+id];delete s.checked['g:'+norm(o.n)]}o.s=v};
+/* Et kryss setter faste varer med samme navn til Har med en gang. Statusen de hadde huskes i krysset (was), så varen blir stående
+   avkrysset på listen til «Ferdig handlet», og så et kryss kan angres. Eldre versjoner lagrer bare true. */
+const kid=(kind,o)=>kind[0]+':'+o.id;
+function setCheck(s,key,on){const cur=s.checked[key];
+  if(!on){for(const[id,st]of Object.entries(cur?.was||{})){const o=s[id[0]==='b'?'basics':'pantry'].find(x=>x.id===id.slice(2));if(o&&o.s==='har')o.s=st}delete s.checked[key];return}
+  if(cur?.was)return;const was={},t=key[0],id=key.slice(2);
+  const src={b:s.basics,p:s.pantry,x:s.extra}[t]?.find(x=>x.id===id),n=t==='g'?id:src?norm(src.n):null;
+  if(n!=null)for(const kind of['basics','pantry'])for(const o of s[kind])if(norm(o.n)===n&&o.s!=='har'){was[kid(kind,o)]=o.s||'lite';o.s='har'}
+  s.checked[key]={was}}
+/* Statusen listen på linjen key skal bygges av. */
+const lineSt=(kind,o,key)=>stOf({s:S.checked[key]?.was?.[kid(kind,o)]||o.s});
 function buildList(weeks){
   const pan=new Map(S.pantry.map(p=>[norm(p.n),p]));
+  const needs=k=>['basics','pantry'].some(kind=>S[kind].some(o=>norm(o.n)===k&&lineSt(kind,o,'g:'+k)==='lite'));
   const out=[],home=[],fz=[],agg=new Map();let bought=0;
   for(const ws of weeks)week(ws).forEach(id=>{const d=dish(id);if(!d)return;d.ings.forEach(g=>{const k=norm(g.n);if(S.bought[ws]?.[k]){bought++;return}
     if(!agg.has(k))agg.set(k,{n:g.n,c:g.c||guess(g.n),q:[],why:[],ws:new Set()});const a=agg.get(k);if(g.q)a.q.push(g.q);if(!a.why.includes(d.name))a.why.push(d.name);a.ws.add(ws)})});
-  for(const[k,a]of agg){const it={key:'g:'+k,k,n:a.n,c:a.c,q:sumQ(a.q),qs:a.q,why:'Til '+a.why.join(', '),ws:[...a.ws]};const p=pan.get(k),f=fzFor(a.n);
-    if(f){fz.push({...it,fid:f.id,fn:f.n,fq:f.qty,fs:f.size});if(a.why.length>f.qty)out.push({...it,why:it.why+`. Fryseren har bare ${f.qty} × ${f.size||'pk'}, kjøp resten`})}else if(p&&p.s==='har')home.push({...it,pid:p.id});else out.push(it)}
-  S.basics.filter(b=>b.s!=='har').forEach(b=>{if(!agg.has(norm(b.n)))out.push({key:'b:'+b.id,n:b.n,c:b.c,q:'',why:b.s==='tomt'?'Fast vare, tomt':'Fast vare, lite igjen'})});
-  S.pantry.filter(p=>p.s!=='har'&&!agg.has(norm(p.n))).forEach(p=>out.push({key:'p:'+p.id,n:p.n,c:p.c,q:'',why:p.s==='tomt'?'Skapet, tomt':'Skapet, lite igjen'}));
+  for(const[k,a]of agg){const it={key:'g:'+k,k,n:a.n,c:a.c,q:sumQ(a.q),qs:a.q,why:'Til '+a.why.join(', '),ws:[...a.ws]};const p=pan.get(k),f=fzFor(a.n),m=needs(k);
+    if(f){fz.push({...it,fid:f.id,fn:f.n,fq:f.qty,fs:f.size});if(m)out.push({...it,why:it.why+'. '+WHY});else if(a.why.length>f.qty)out.push({...it,why:it.why+`. Fryseren har bare ${f.qty} × ${f.size||'pk'}, kjøp resten`})}else if(p&&lineSt('pantry',p,'g:'+k)==='har'&&!m)home.push({...it,pid:p.id});else out.push(m?{...it,why:it.why+'. '+WHY}:it)}
+  S.basics.filter(b=>lineSt('basics',b,'b:'+b.id)==='lite').forEach(b=>{if(!agg.has(norm(b.n)))out.push({key:'b:'+b.id,n:b.n,c:b.c,q:'',why:WHY})});
+  S.pantry.filter(p=>lineSt('pantry',p,'p:'+p.id)==='lite'&&!agg.has(norm(p.n))).forEach(p=>out.push({key:'p:'+p.id,n:p.n,c:p.c,q:'',why:WHY}));
   S.freezer.filter(f=>(f.min||0)>f.qty).forEach(f=>out.push({key:'z:'+f.id,n:f.n,c:f.c||'frys',q:`${f.min-f.qty} × ${f.size||'pk'}`,why:`Til fryseren, ${f.qty} igjen. Se etter tilbud`}));
   S.extra.forEach(x=>out.push({key:'x:'+x.id,n:x.n,c:x.c,q:'',why:'',extra:x.id}));
   const order=Object.fromEntries(CATS.map(([k],i)=>[k,i]));
@@ -187,7 +217,7 @@ const TABS=[['uke','Ukemeny'],['liste','Handle'],['lager','Kjøleskap'],['fryser
 
 function vUke(){
   const ws=ui.ws,st=pd(ws),days=week(ws);
-  const low=S.basics.filter(b=>b.s!=='har');const L=buildList(listWeeks());const left=L.out.filter(i=>!S.checked[i.key]).length;
+  const low=[...S.basics,...S.pantry].filter(isNeed);const L=buildList(listWeeks());const left=L.out.filter(i=>!S.checked[i.key]).length;
   let h=`<div class="weeknav"><button class="btn icon" data-act="wk" data-v="-1" aria-label="Forrige uke">‹</button><div class="grow center"><h2>Uke ${isoWeek(st)}</h2><div class="muted">${wkLabel(ws)}${ws===TODAYWS?' · denne uka':ws===wsAdd(TODAYWS,1)?' · neste uke':''}</div></div><button class="btn icon" data-act="wk" data-v="1" aria-label="Neste uke">›</button></div>`;
   h+=`<div class="strip scroll" role="tablist">`;
   for(let i=-1;i<=8;i++){const w=wsAdd(TODAYWS,i);const n=week(w).filter(Boolean).length;h+=`<button class="chip${w===ws?' on':''}" data-act="goto" data-v="${w}"${w===ws?' aria-current="true"':''}><b>Uke ${isoWeek(pd(w))}</b><span>${n}/7</span></button>`}
@@ -197,7 +227,7 @@ function vUke(){
     return `<div class="row${today?' today':''}"><div class="day"><b>${DAYS[i]}</b><small>${d.getDate()}. ${MON[d.getMonth()]}${today?' · i dag':''}</small></div><div class="grow"><select id="day-${ws}-${i}" data-act="day" data-i="${i}" aria-label="Middag ${DAYS[i]}">${opts(id)}</select>${f.length?`<small class="fz">Fra fryseren: ${f.map(x=>esc(x.n)).join(', ')}</small>`:''}${sb&&di&&dishCost(di).ok?`<small class="muted">ca. ${kr(dishCost(di).sum)}</small>`:''}</div></div>`}).join('');
   if(sb){let t=0,n=0;days.forEach(id=>{const d=dish(id);if(d){const c=dishCost(d);if(c.ok){t+=c.sum;n++}}});if(n)h+=`<div class="total"><b>Ukas middager: ca. ${kr(t)}</b><span class="muted"> · ${n} retter med pris</span></div>`}
   h+=`<div class="btns"><button class="btn pri" data-act="suggest">Foreslå de tomme dagene</button><button class="btn" data-act="copyprev">Kopier forrige uke</button><button class="btn" data-act="clearweek">${ui.confirm==='clearweek'?'Trykk igjen for å tømme':'Tøm uka'}</button></div>`;
-  h+=`<div class="card${low.length?' alert':''}"><b>${left} varer på handlelisten</b>`+(low.length?`<div class="muted">Går tomt: ${low.map(b=>esc(b.n)).join(', ')}</div>`:'')+`<div class="btns"><button class="btn sm pri" data-act="tab" data-v="liste">Åpne handlelisten</button></div></div>`;
+  h+=`<div class="card${low.length?' alert':''}"><b>${left} varer på handlelisten</b>`+(low.length?`<div class="muted">Trengs: ${low.map(b=>esc(b.n)).join(', ')}</div>`:'')+`<div class="btns"><button class="btn sm pri" data-act="tab" data-v="liste">Åpne handlelisten</button></div></div>`;
   h+=`<p class="muted">Sveip til siden eller bruk pilene for å bla mellom ukene. Foreslå bruker det som ligger i fryseren først.</p>`;
   return h;
 }
@@ -215,23 +245,23 @@ function vListe(){
     const pc=sb?listCost(it):null;
     h+=`<div class="item${on?' done':''}"><label class="grow"><input type="checkbox" data-act="check" data-k="${esc(it.key)}"${on?' checked':''}><span class="grow"><span class="nm">${esc(it.n)}</span>${it.q?` <span class="q">${esc(it.q)}</span>`:''}${it.why?`<span class="why">${esc(it.why)}</span>`:''}</span></label>${sb?(pc!=null?`<button type="button" class="pchip on" data-act="openpick" data-k="${esc(norm(it.n))}" data-n="${esc(it.n)}">${kr(pc)}</button>`:chip(it.n)):''}${it.extra?`<button type="button" class="x" data-act="delextra" data-id="${esc(it.extra)}" aria-label="Fjern ${esc(it.n)}">×</button>`:''}</div>${vPick(norm(it.n),it.n)}`}
   if(L.bought)h+=`<p class="muted">${L.bought} ingredienser til disse ukene er allerede handlet. <button class="btn sm" data-act="unbuy">Vis dem igjen</button></p>`;
-  if(!tot)h+=`<p class="muted">Listen er tom. Velg middager på Ukemeny eller merk varer som lite igjen.</p>`;
+  if(!tot)h+=`<p class="muted">Listen er tom. Velg middager på Ukemeny eller merk varer som Trenger.</p>`;
   if(L.fz.length){h+=`<h2>Ta fra fryseren</h2><p class="muted">Dette har dere i fryseren. Trykk Tatt ut når dere tar det fram, så telles det ned.</p>`;
     h+=L.fz.map(i=>`<div class="row"><span class="grow">${esc(i.n)} <span class="q muted">${esc(i.q)}</span><small class="why">${esc(i.fn)}: ${i.fq} × ${esc(i.fs||'pk')} i fryseren</small></span><button class="btn sm" data-act="takeout" data-id="${esc(i.fid)}" data-k="${esc(i.k)}" data-ws="${esc(i.ws.join(','))}">Tatt ut</button></div>`).join('')}
-  if(L.home.length){h+=`<h2>Har dere dette hjemme?</h2><p class="muted">Står som Har i skapet. Trykk Mangler hvis det er tomt.</p>`;
+  if(L.home.length){h+=`<h2>Har dere dette hjemme?</h2><p class="muted">Står som Har under Kjøleskap. Trykk Mangler hvis det må kjøpes.</p>`;
     h+=L.home.map(i=>`<div class="row"><span class="grow">${esc(i.n)} <span class="q muted">${esc(i.q)}</span></span><button class="btn sm" data-act="missing" data-id="${esc(i.pid)}">Mangler</button></div>`).join('')}
   h+=`<div class="btns"><button class="btn pri" data-act="done">${ui.confirm==='done'?'Trykk igjen for å bekrefte':'Ferdig handlet'}</button><button class="btn" data-act="copy">Kopier listen</button></div>`;
-  h+=`<p class="muted">Ferdig handlet fjerner det som er krysset av, setter faste varer til Har og fyller opp fryseren.</p>`;
+  h+=`<p class="muted">Faste varer blir Har når du krysser dem av. Ferdig handlet fjerner det som er krysset av og fyller opp fryseren.</p>`;
   if(ui.copy)h+=`<p class="muted">${esc(ui.copyMsg||'')}</p><textarea readonly aria-label="Listen som tekst">${esc(ui.copy)}</textarea>`;
   return h+vPush();
 }
-const seg=(kind,o)=>`<div class="seg" role="group" aria-label="Status ${esc(o.n)}">${['har','lite','tomt'].map(s=>`<button class="${s}" aria-pressed="${o.s===s}" data-act="status" data-kind="${kind}" data-id="${esc(o.id)}" data-v="${s}">${s==='har'?'Har':s==='lite'?'Lite':'Tomt'}</button>`).join('')}</div>`;
+const seg=(kind,o)=>`<div class="seg" role="group" aria-label="Status ${esc(o.n)}">${STATUS.map(([v,t])=>`<button class="${v}" aria-pressed="${stOf(o)===v}" data-act="status" data-kind="${kind}" data-id="${esc(o.id)}" data-v="${v}">${t}</button>`).join('')}</div>`;
 function vLager(){
-  const rows=(kind,arr)=>arr.map(o=>`<div class="row"><span class="grow">${esc(o.n)}</span>${seg(kind,o)}<button class="x" data-act="dellager" data-kind="${kind}" data-id="${esc(o.id)}" aria-label="Fjern ${esc(o.n)}">×</button></div>`).join('');
-  return `<h2>Faste varer</h2><p class="muted">Ting dere alltid vil ha hjemme. Lite eller Tomt havner rett på handlelisten.</p>${rows('basics',S.basics)}
-  <form class="form" data-form="basics"><input type="text" id="newbasic" placeholder="Ny fast vare" aria-label="Ny fast vare" autocomplete="off"><button class="btn">Legg til</button></form>
-  <h2>Skap og krydder</h2><p class="muted">Står en vare som Har, havner den ikke på listen selv om en rett trenger den.</p>${rows('pantry',S.pantry)}
-  <form class="form" data-form="pantry"><input type="text" id="newpantry" placeholder="Ny skapvare" aria-label="Ny skapvare" autocomplete="off"><button class="btn">Legg til</button></form>`;
+  const opts=sel=>KATS.map(([k,t])=>`<option value="${k}"${k===sel?' selected':''}>${t}</option>`).join('');
+  const fast=([kind,o])=>{const open=ui.move===o.id;return `<div class="row"><button type="button" class="grow name" data-act="move" data-id="${esc(o.id)}" aria-expanded="${open}" aria-label="${esc(o.n)}, bytt kategori">${esc(o.n)}</button>${seg(kind,o)}<button class="x" data-act="dellager" data-kind="${kind}" data-id="${esc(o.id)}" aria-label="Fjern ${esc(o.n)}">×</button></div>${open?`<label class="move"><span>Flytt til</span><select id="movekat" data-act="movekat" data-kind="${kind}" data-id="${esc(o.id)}">${opts(katOf(o))}</select><small>${kind==='pantry'?'Når den står som Har, kommer den ikke på handlelisten selv om en rett trenger den.':'Kommer på handlelisten når en rett trenger den, også når den står som Har.'}</small></label>`:''}`};
+  const by=Object.fromEntries(KATS.map(([k])=>[k,[]]));for(const kind of['basics','pantry'])for(const o of S[kind])by[katOf(o)].push([kind,o]);
+  return `<h2>Faste varer</h2><p class="muted">Ting dere alltid vil ha hjemme. Trenger setter varen rett på handlelisten. Tomt er bare en merking. Trykk på navnet for å flytte en vare til en annen kategori.</p>${KATS.map(([k,t])=>`<h3 class="cat">${t}</h3>${by[k].map(fast).join('')||'<p class="muted none">Ingen varer her ennå.</p>'}`).join('')}
+  <form class="form kat" data-form="basics"><input type="text" id="newbasic" placeholder="Ny fast vare" aria-label="Ny fast vare" autocomplete="off"><select id="newkat" aria-label="Kategori"><option value="">Velg kategori for meg</option>${opts()}</select><button class="btn">Legg til</button></form>`;
 }
 function vFryser(){
   const arr=S.freezer.slice().sort((a,b)=>(b.qty>0)-(a.qty>0)||a.n.localeCompare(b.n,'no'));
@@ -276,7 +306,7 @@ function render(){
 }
 
 /* ---------- handlinger ---------- */
-function setTab(t){ui.tab=t;ui.confirm=null;ui.copy=null;saveUi();render();scrollTo(0,0)}
+function setTab(t){ui.tab=t;ui.move=null;ui.confirm=null;ui.copy=null;saveUi();render();scrollTo(0,0)}
 function setWs(ws){ui.ws=ws;ui.confirm=null;saveUi();render()}
 function suggest(s,ws){
   const days=(s.weeks[ws]||=[null,null,null,null,null,null,null]);
@@ -318,7 +348,7 @@ app.addEventListener('click',async e=>{
   if(a==='clearweek'){if(twice('clearweek'))act(s=>{delete s.weeks[ws];delete s.bought[ws]});return}
   if(a==='unbuy')return act(s=>{for(const w of listWeeks())delete s.bought[w]});
   if(a==='delextra'){e.preventDefault();return act(s=>{s.extra=s.extra.filter(x=>x.id!==id);delete s.checked['x:'+id]})}
-  if(a==='missing')return act(s=>{const p=s.pantry.find(p=>p.id===id);if(p)p.s='tomt'});
+  if(a==='missing')return act(s=>setStatus(s,'pantry',id,'lite'));
   if(a==='takeout'){const k=b.dataset.k,wss=b.dataset.ws.split(',');return act(s=>{const f=s.freezer.find(x=>x.id===id);if(f&&f.qty>0)f.qty--;for(const w of wss)(s.bought[w]||={})[k]=true})}
   if(a==='done'){if(!twice('done'))return;const W=listWeeks(),L=buildList(W),map=Object.fromEntries(L.out.map(i=>[i.key,i]));
     pushDone=pushOn()?(L.out.filter(i=>S.checked[i.key]).length||1):0;
@@ -326,14 +356,15 @@ app.addEventListener('click',async e=>{
       if(t==='b'){const o=s.basics.find(x=>x.id===v);if(o)o.s='har'}
       if(t==='p'){const o=s.pantry.find(x=>x.id===v);if(o)o.s='har'}
       if(t==='z'){const o=s.freezer.find(x=>x.id===v);if(o)o.qty=Math.max(o.qty,o.min||0)}
-      if(t==='g'){const o=s.pantry.find(x=>norm(x.n)===v)||s.basics.find(x=>norm(x.n)===v);if(o)o.s='har';for(const w of(map[key]?.ws||W))(s.bought[w]||={})[v]=true}
+      if(t==='g'){for(const o of[...s.pantry,...s.basics])if(norm(o.n)===v)o.s='har';for(const w of(map[key]?.ws||W))(s.bought[w]||={})[v]=true}
       if(t==='x')s.extra=s.extra.filter(x=>x.id!==v)}
       s.checked={};const old=wsAdd(TODAYWS,-6);for(const w of Object.keys(s.bought))if(w<old)delete s.bought[w]})}
   if(a==='copy'){const L=buildList(listWeeks());let cur='',t='';for(const i of L.out){if(S.checked[i.key])continue;if(i.c!==cur){cur=i.c;t+=(t?'\n':'')+(CATN[cur]||'Annet')+'\n'}t+=i.n+(i.q?' ('+i.q+')':'')+'\n'}
     ui.copy=t.trim()||'Ingenting igjen på listen.';ui.copyMsg='Teksten under kan limes inn i Notater eller Coop-appen.';
     try{await navigator.clipboard.writeText(ui.copy);ui.copyMsg='Kopiert. Lim inn i Notater eller handlelisten i Coop-appen.'}catch(err){ui.copyMsg='Merk og kopier teksten under.'}
     return render()}
-  if(a==='status')return act(s=>{const o=s[b.dataset.kind].find(x=>x.id===id);if(o)o.s=b.dataset.v});
+  if(a==='status')return act(s=>setStatus(s,b.dataset.kind,id,b.dataset.v));
+  if(a==='move'){ui.move=ui.move===id?null:id;return render()}
   if(a==='dellager')return act(s=>{s[b.dataset.kind]=s[b.dataset.kind].filter(x=>x.id!==id)});
   if(a==='fzq'){const d=+b.dataset.v;return act(s=>{const f=s.freezer.find(x=>x.id===id);if(f)f.qty=Math.max(0,f.qty+d)})}
   if(a==='fzmin'){const f=S.freezer.find(x=>x.id===id);const v=((f?.min||0)+1)%5;return act(s=>{const g=s.freezer.find(x=>x.id===id);if(g)g.min=v})}
@@ -350,9 +381,12 @@ app.addEventListener('click',async e=>{
 });
 app.addEventListener('change',e=>{const t=e.target,ws=ui.ws;
   if(t.dataset.act==='day'){const i=+t.dataset.i,v=t.value||null;act(s=>{(s.weeks[ws]||=[null,null,null,null,null,null,null])[i]=v})}
+  /* Id-en kan peke på en annen vare når handlingen spilles av på nytt etter en konflikt, så navnet må også stemme. */
+  if(t.dataset.act==='movekat'){const id=t.dataset.id,kind=t.dataset.kind,n=S[kind].find(x=>x.id===id)?.n,v=t.value;ui.move=null;act(s=>{const o=s[kind].find(x=>x.id===id&&x.n===n)||s[kind].find(x=>x.n===n);if(o)o.kat=v})}
   if(t.dataset.act==='setq'){const did=t.dataset.id,i=+t.dataset.i,v=t.value.trim();act(s=>{const g=s.dishes.find(d=>d.id===did)?.ings[i];if(g)g.q=v})}
-  if(t.dataset.act==='check'){const k=t.dataset.k,on=t.checked;act(s=>{if(on)s.checked[k]=true;else delete s.checked[k]})}
+  if(t.dataset.act==='check'){const k=t.dataset.k,on=t.checked;act(s=>setCheck(s,k,on))}
 });
+app.addEventListener('input',e=>{if(e.target.id!=='newbasic')return;const n=e.target.value.trim(),o=document.getElementById('newkat')?.options[0];if(o)o.textContent=n?'Foreslått: '+KATN[katOf({n})]:'Velg kategori for meg'});
 app.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target,k=f.dataset.form,val=id=>{const el=document.getElementById(id);return el?el.value.trim():''};
   if(k==='login'){const em=val('em'),pw=document.getElementById('pw').value;if(!em||!pw)return;authBusy=true;authMsg='';render();
@@ -362,7 +396,8 @@ app.addEventListener('submit',async e=>{
   const refocus=()=>{const inp=f.querySelector('input');if(inp){const id=inp.id;setTimeout(()=>document.getElementById(id)?.focus(),0)}};
   if(k==='pick'){const q=val('pickq');if(q)doSearch(q);return}
   if(k==='extra'){const n=val('newextra');if(n)act(s=>s.extra.push({id:nid(s,'x'),n,c:guess(n)}))}
-  if(k==='basics'||k==='pantry'){const n=val(k==='basics'?'newbasic':'newpantry');if(n)act(s=>s[k].push({id:nid(s,k[0]),n,c:guess(n),s:'har'}))}
+  /* Tørrvarer og krydder legges i pantry: der holder Har varen unna handlelisten når en rett trenger den. */
+  if(k==='basics'){const n=val('newbasic'),kat=val('newkat'),kd=['torr','krydder'].includes(kat||katOf({n}))?'pantry':'basics';if(n)act(s=>s[kd].push({id:nid(s,kd[0]),n,c:guess(n),s:'har',...(kat?{kat}:{})}))}
   if(k==='freezer'){const n=val('fzn'),size=val('fzs'),q=parseInt(val('fzq'))||1;if(n)act(s=>{const ex=s.freezer.find(x=>norm(x.n)===norm(n)&&norm(x.size||'')===norm(size));if(ex)ex.qty+=q;else s.freezer.push({id:nid(s,'f'),n,size,qty:q,min:0,c:guess(n)==='annet'?'frys':guess(n)})})}
   if(k==='dish'){const n=val('newdish');if(n){let nidv;act(s=>{nidv=nid(s,'r');s.dishes.push({id:nidv,name:n,fisk:/fisk|laks|torsk|sei|hyse|reker|kolje/i.test(n),ings:[]})});ui.open=S.dishes[S.dishes.length-1]?.id;render()}}
   if(k==='ing'){const did=f.dataset.id,n=val('ingn-'+did),q=val('ingq-'+did);if(n)act(s=>s.dishes.find(d=>d.id===did)?.ings.push({n,q,c:guess(n)}))}

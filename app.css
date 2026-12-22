@@ -42,7 +42,7 @@ select,input[type=text]{width:100%;min-height:44px;font-size:16px;border:1px sol
 .seg button{border:0;background:none;padding:6px 10px;min-height:40px;font-size:14px;cursor:pointer}
 .seg button[aria-pressed=true].har{background:var(--ok);color:var(--bg)}
 .seg button[aria-pressed=true].lite{background:var(--warn);color:#fff}
-.seg button[aria-pressed=true].tomt{background:var(--acc);color:#fff}
+.seg button[aria-pressed=true].tom{background:var(--acc);color:#fff}
 .dish{border-bottom:1px solid var(--line)}
 .dish>button{width:100%;text-align:left;border:0;background:none;padding:14px 0;display:flex;justify-content:space-between;gap:10px;font-weight:600;cursor:pointer;min-height:44px}
 .dish>button span{color:var(--soft);font-weight:400;font-size:14px}
@@ -92,3 +92,8 @@ nav button{font-size:12px}
 .res small{display:block;color:var(--soft);font-size:13px}.res .old{color:var(--warn)}
 .res .pr{text-align:right;flex:none}
 .err{color:var(--acc)}
+.name{border:0;background:none;padding:0;text-align:left;min-height:40px;cursor:pointer;overflow-wrap:anywhere}
+h3.cat{font-size:16px;line-height:1.3;margin:22px 0 2px}
+.none{margin:4px 0 0}
+.move{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:var(--card);border-radius:12px;padding:8px 12px;margin:6px 0 10px;font-size:14px}.move span{flex:none}.move select{flex:1}.move small{flex-basis:100%;color:var(--soft)}
+.form.kat input{grid-column:1/-1}
