@@ -181,16 +181,27 @@ const STATUS=[['har','Har'],['tom','Tomt'],['lite','Trenger']];
 const stOf=o=>o.s==='har'||o.s==='tom'?o.s:'lite',isNeed=o=>stOf(o)==='lite',WHY='Fast vare, trengs';
 /* Ny status gjør et gammelt kryss ugyldig, ellers ville varen dukket opp på listen som allerede lagt i kurven. */
 const setStatus=(s,kind,id,v)=>{const o=s[kind].find(x=>x.id===id);if(!o)return;if(o.s!==v){delete s.checked[kind[0]+':'+id];delete s.checked['g:'+norm(o.n)]}o.s=v};
+/* Et kryss setter faste varer med samme navn til Har med en gang. Statusen de hadde huskes i krysset (was), så varen blir stående
+   avkrysset på listen til «Ferdig handlet», og så et kryss kan angres. Eldre versjoner lagrer bare true. */
+const kid=(kind,o)=>kind[0]+':'+o.id;
+function setCheck(s,key,on){const cur=s.checked[key];
+  if(!on){for(const[id,st]of Object.entries(cur?.was||{})){const o=s[id[0]==='b'?'basics':'pantry'].find(x=>x.id===id.slice(2));if(o&&o.s==='har')o.s=st}delete s.checked[key];return}
+  if(cur?.was)return;const was={},t=key[0],id=key.slice(2);
+  const src={b:s.basics,p:s.pantry,x:s.extra}[t]?.find(x=>x.id===id),n=t==='g'?id:src?norm(src.n):null;
+  if(n!=null)for(const kind of['basics','pantry'])for(const o of s[kind])if(norm(o.n)===n&&o.s!=='har'){was[kid(kind,o)]=o.s||'lite';o.s='har'}
+  s.checked[key]={was}}
+/* Statusen listen på linjen key skal bygges av. */
+const lineSt=(kind,o,key)=>stOf({s:S.checked[key]?.was?.[kid(kind,o)]||o.s});
 function buildList(weeks){
   const pan=new Map(S.pantry.map(p=>[norm(p.n),p]));
-  const need=new Map([...S.pantry,...S.basics].filter(isNeed).map(o=>[norm(o.n),o]));
+  const needs=k=>['basics','pantry'].some(kind=>S[kind].some(o=>norm(o.n)===k&&lineSt(kind,o,'g:'+k)==='lite'));
   const out=[],home=[],fz=[],agg=new Map();let bought=0;
   for(const ws of weeks)week(ws).forEach(id=>{const d=dish(id);if(!d)return;d.ings.forEach(g=>{const k=norm(g.n);if(S.bought[ws]?.[k]){bought++;return}
     if(!agg.has(k))agg.set(k,{n:g.n,c:g.c||guess(g.n),q:[],why:[],ws:new Set()});const a=agg.get(k);if(g.q)a.q.push(g.q);if(!a.why.includes(d.name))a.why.push(d.name);a.ws.add(ws)})});
-  for(const[k,a]of agg){const it={key:'g:'+k,k,n:a.n,c:a.c,q:sumQ(a.q),qs:a.q,why:'Til '+a.why.join(', '),ws:[...a.ws]};const p=pan.get(k),f=fzFor(a.n),m=need.get(k);
-    if(f){fz.push({...it,fid:f.id,fn:f.n,fq:f.qty,fs:f.size});if(m)out.push({...it,why:it.why+'. '+WHY});else if(a.why.length>f.qty)out.push({...it,why:it.why+`. Fryseren har bare ${f.qty} × ${f.size||'pk'}, kjøp resten`})}else if(p&&p.s==='har'&&!m)home.push({...it,pid:p.id});else out.push(m?{...it,why:it.why+'. '+WHY}:it)}
-  S.basics.filter(isNeed).forEach(b=>{if(!agg.has(norm(b.n)))out.push({key:'b:'+b.id,n:b.n,c:b.c,q:'',why:WHY})});
-  S.pantry.filter(p=>isNeed(p)&&!agg.has(norm(p.n))).forEach(p=>out.push({key:'p:'+p.id,n:p.n,c:p.c,q:'',why:WHY}));
+  for(const[k,a]of agg){const it={key:'g:'+k,k,n:a.n,c:a.c,q:sumQ(a.q),qs:a.q,why:'Til '+a.why.join(', '),ws:[...a.ws]};const p=pan.get(k),f=fzFor(a.n),m=needs(k);
+    if(f){fz.push({...it,fid:f.id,fn:f.n,fq:f.qty,fs:f.size});if(m)out.push({...it,why:it.why+'. '+WHY});else if(a.why.length>f.qty)out.push({...it,why:it.why+`. Fryseren har bare ${f.qty} × ${f.size||'pk'}, kjøp resten`})}else if(p&&lineSt('pantry',p,'g:'+k)==='har'&&!m)home.push({...it,pid:p.id});else out.push(m?{...it,why:it.why+'. '+WHY}:it)}
+  S.basics.filter(b=>lineSt('basics',b,'b:'+b.id)==='lite').forEach(b=>{if(!agg.has(norm(b.n)))out.push({key:'b:'+b.id,n:b.n,c:b.c,q:'',why:WHY})});
+  S.pantry.filter(p=>lineSt('pantry',p,'p:'+p.id)==='lite'&&!agg.has(norm(p.n))).forEach(p=>out.push({key:'p:'+p.id,n:p.n,c:p.c,q:'',why:WHY}));
   S.freezer.filter(f=>(f.min||0)>f.qty).forEach(f=>out.push({key:'z:'+f.id,n:f.n,c:f.c||'frys',q:`${f.min-f.qty} × ${f.size||'pk'}`,why:`Til fryseren, ${f.qty} igjen. Se etter tilbud`}));
   S.extra.forEach(x=>out.push({key:'x:'+x.id,n:x.n,c:x.c,q:'',why:'',extra:x.id}));
   const order=Object.fromEntries(CATS.map(([k],i)=>[k,i]));
@@ -240,7 +251,7 @@ function vListe(){
   if(L.home.length){h+=`<h2>Har dere dette hjemme?</h2><p class="muted">Står som Har under Kjøleskap. Trykk Mangler hvis det må kjøpes.</p>`;
     h+=L.home.map(i=>`<div class="row"><span class="grow">${esc(i.n)} <span class="q muted">${esc(i.q)}</span></span><button class="btn sm" data-act="missing" data-id="${esc(i.pid)}">Mangler</button></div>`).join('')}
   h+=`<div class="btns"><button class="btn pri" data-act="done">${ui.confirm==='done'?'Trykk igjen for å bekrefte':'Ferdig handlet'}</button><button class="btn" data-act="copy">Kopier listen</button></div>`;
-  h+=`<p class="muted">Ferdig handlet fjerner det som er krysset av, setter faste varer til Har og fyller opp fryseren.</p>`;
+  h+=`<p class="muted">Faste varer blir Har når du krysser dem av. Ferdig handlet fjerner det som er krysset av og fyller opp fryseren.</p>`;
   if(ui.copy)h+=`<p class="muted">${esc(ui.copyMsg||'')}</p><textarea readonly aria-label="Listen som tekst">${esc(ui.copy)}</textarea>`;
   return h+vPush();
 }
@@ -373,7 +384,7 @@ app.addEventListener('change',e=>{const t=e.target,ws=ui.ws;
   /* Id-en kan peke på en annen vare når handlingen spilles av på nytt etter en konflikt, så navnet må også stemme. */
   if(t.dataset.act==='movekat'){const id=t.dataset.id,kind=t.dataset.kind,n=S[kind].find(x=>x.id===id)?.n,v=t.value;ui.move=null;act(s=>{const o=s[kind].find(x=>x.id===id&&x.n===n)||s[kind].find(x=>x.n===n);if(o)o.kat=v})}
   if(t.dataset.act==='setq'){const did=t.dataset.id,i=+t.dataset.i,v=t.value.trim();act(s=>{const g=s.dishes.find(d=>d.id===did)?.ings[i];if(g)g.q=v})}
-  if(t.dataset.act==='check'){const k=t.dataset.k,on=t.checked;act(s=>{if(on)s.checked[k]=true;else delete s.checked[k]})}
+  if(t.dataset.act==='check'){const k=t.dataset.k,on=t.checked;act(s=>setCheck(s,k,on))}
 });
 app.addEventListener('input',e=>{if(e.target.id!=='newbasic')return;const n=e.target.value.trim(),o=document.getElementById('newkat')?.options[0];if(o)o.textContent=n?'Foreslått: '+KATN[katOf({n})]:'Velg kategori for meg'});
 app.addEventListener('submit',async e=>{
