@@ -4,8 +4,20 @@ const app=document.getElementById('app');
 const LS='mp2-state';
 const CATS=[['frukt','Frukt og grønt'],['brod','Brød og bakst'],['meieri','Meieri, ost og egg'],['kjott','Kjøtt, fisk og pålegg'],['frys','Frys'],['torr','Pasta, ris og bakevarer'],['herm','Hermetikk, glass og sauser'],['krydder','Krydder og olje'],['drikke','Drikke'],['baby','Baby, hus og hjem'],['annet','Annet']];
 const CATN=Object.fromEntries(CATS);
-const GUESS=[[/bleie|våtserv|vaskepulver|deo|sjampo|tannkrem|papir|truse|sminke/,'baby'],[/frys|frosne|frossen|iskrem/,'frys'],[/melk|fløte|ost|rømme|crème|creme|yoghurt|smør|egg|feta|parmesan/,'meieri'],[/kjøtt|kylling|laks|torsk|fisk|reker|bacon|skinke|salami|pølse|wiener|chorizo|postei|deig|biff|sei|hyse|kolje/,'kjott'],[/brød|rundstyk|lompe|tortilla|loff|baguett|nan|knekkebrød|pizzabunn/,'brod'],[/juice|brus|kaffe|pepsi|saft|vann/,'drikke'],[/pasta|ris$|makaroni|mel$|sukker|müsli|musli|havre|sjokolade|nøtt|frø|rosin|aprikos/,'torr'],[/krydder|salt|pepper|olje|paprikapulver|oregano|karri/,'krydder'],[/saus|tomater|boks|bønner|majo|ketchup|heinz|syltetøy|buljong|kraft|puré|soya|aioli/,'herm'],[/løk|tomat|agurk|salat|paprika|eple|banan|druer|klementin|appelsin|mango|avokado|lime|sitron|gulrot|gulrøtter|potet|brokkoli|sopp|sjampinjong|spinat|bær|hvitløk|ingefær|purre|kål|chili/,'frukt']];
+const GUESS=[[/bleie|våtserv|vaskepulver|deo|sjampo|shampoo|tannkrem|papir|truse|sminke/,'baby'],[/frys|frosne|frossen|iskrem/,'frys'],[/melk|fløte|ost|rømme|crème|creme|yoghurt|smør|egg|feta|parmesan/,'meieri'],[/kjøtt|kylling|laks|torsk|fisk|reker|bacon|skinke|salami|pølse|wiener|chorizo|postei|deig|biff|sei|hyse|kolje/,'kjott'],[/brød|rundstyk|lompe|tortilla|loff|baguett|nan|knekkebrød|pizzabunn/,'brod'],[/juice|brus|kaffe|pepsi|saft|vann/,'drikke'],[/pasta|ris$|makaroni|mel$|sukker|müsli|musli|havre|sjokolade|nøtt|frø|rosin|aprikos/,'torr'],[/krydder|salt|pepper|olje|paprikapulver|oregano|karri/,'krydder'],[/saus|tomater|boks|bønner|majo|ketchup|heinz|syltetøy|buljong|kraft|puré|soya|aioli/,'herm'],[/løk|tomat|agurk|salat|paprika|eple|banan|druer|klementin|appelsin|mango|avokado|lime|sitron|gulrot|gulrøtter|potet|brokkoli|sopp|sjampinjong|spinat|bær|hvitløk|ingefær|purre|kål|chili/,'frukt']];
 const guess=n=>{const s=n.toLowerCase();for(const[r,c]of GUESS)if(r.test(s))return c;return 'annet'};
+/* Kategorier for faste varer i kjøleskapsfanen. Feltet c styrer rekkefølgen i butikken og røres ikke her.
+   o.kat finnes bare når noen har valgt kategori selv. Ellers regnes den ut, så varer uten kat (også fra eldre versjoner av appen) havner riktig. */
+const KATS=[['palegg','Pålegg'],['gront','Grønnsaker'],['bakst','Bakevarer'],['meieri','Meieri'],['torr','Tørrvarer'],['krydder','Krydder'],['diverse','Diverse']];
+const KATN=Object.fromEntries(KATS);
+const KGUESS=[[/bleie|serviett|vaske|oppvask|såpe|(^| )deo|sjampo|shampoo|balsam(?!ico)|tann(krem|børste|tråd)|papir|tørkerull|folie|plastpose|søppel|truse|sminke|batteri|lyspære|juice|brus|saft|frossen|frosne|fryst/,'diverse'],
+  [/krydder|(^| )salt( |$)|havsalt|(^| )pepper|(paprika|chili|karri|løks?|ingefær)pulver|(^| )(karri|kanel|oregano|timian|kardemomme|gurkemeie|spisskummen)|olje/,'krydder'],
+  [/salami|skinke|postei|pålegg|syltetøy|majones|(^| )majo( |$)|kaviar|makrell i tomat|nugatti|nutella|honning|peanøttsmør|servelat|fårepølse|spekemat|italiensk salat|rekesalat|prim( |$)/,'palegg'],
+  [/kokosmelk|nudler|müsli|musli|havre|gryn|pasta|spag|makaroni|(^| )ris( |$)|(^| )mel( |$)|(hvete|rug|mais|potet)mel|sukker|gjær|bakepulver|kaffe|(^| )te( |$)|nøtter|rosin|(^| )linser|eddik|balsamico|bønner|hermeti|buljong|puré|ketchup|sennep|saus|sjokolade|kjeks|boks/,'torr'],
+  [/tomat/,'gront'],
+  [/brød|rundstyk|lompe|lefse|tortilla|loff|baguett|(^| )nan|pizzabunn|boller|horn( |$)/,'bakst']];
+const C2K={frukt:'gront',brod:'bakst',meieri:'meieri',torr:'torr',herm:'torr',krydder:'krydder'};
+const katOf=o=>{if(KATN[o.kat])return o.kat;const n=norm(o.n);for(const[r,k]of KGUESS)if(r.test(n))return k;return C2K[o.c]||C2K[guess(n)]||'diverse'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=s=>String(s).toLowerCase().replace(/[^\p{L}\p{N} ,.%/-]/gu,'').replace(/\s+/g,' ').trim();
 const reEsc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -228,8 +240,11 @@ function vListe(){
 const seg=(kind,o)=>`<div class="seg" role="group" aria-label="Status ${esc(o.n)}">${['har','lite','tomt'].map(s=>`<button class="${s}" aria-pressed="${o.s===s}" data-act="status" data-kind="${kind}" data-id="${esc(o.id)}" data-v="${s}">${s==='har'?'Har':s==='lite'?'Lite':'Tomt'}</button>`).join('')}</div>`;
 function vLager(){
   const rows=(kind,arr)=>arr.map(o=>`<div class="row"><span class="grow">${esc(o.n)}</span>${seg(kind,o)}<button class="x" data-act="dellager" data-kind="${kind}" data-id="${esc(o.id)}" aria-label="Fjern ${esc(o.n)}">×</button></div>`).join('');
-  return `<h2>Faste varer</h2><p class="muted">Ting dere alltid vil ha hjemme. Lite eller Tomt havner rett på handlelisten.</p>${rows('basics',S.basics)}
-  <form class="form" data-form="basics"><input type="text" id="newbasic" placeholder="Ny fast vare" aria-label="Ny fast vare" autocomplete="off"><button class="btn">Legg til</button></form>
+  const opts=sel=>KATS.map(([k,t])=>`<option value="${k}"${k===sel?' selected':''}>${t}</option>`).join('');
+  const fast=o=>{const open=ui.move===o.id;return `<div class="row"><button type="button" class="grow name" data-act="move" data-id="${esc(o.id)}" aria-expanded="${open}" aria-label="${esc(o.n)}, bytt kategori">${esc(o.n)}</button>${seg('basics',o)}<button class="x" data-act="dellager" data-kind="basics" data-id="${esc(o.id)}" aria-label="Fjern ${esc(o.n)}">×</button></div>${open?`<label class="move"><span>Flytt til</span><select id="movekat" data-act="movekat" data-id="${esc(o.id)}">${opts(katOf(o))}</select></label>`:''}`};
+  const by=Object.fromEntries(KATS.map(([k])=>[k,[]]));for(const o of S.basics)by[katOf(o)].push(o);
+  return `<h2>Faste varer</h2><p class="muted">Ting dere alltid vil ha hjemme. Lite eller Tomt havner rett på handlelisten. Trykk på navnet for å flytte en vare til en annen kategori.</p>${KATS.map(([k,t])=>`<h3 class="cat">${t}</h3>${by[k].map(fast).join('')||'<p class="muted none">Ingen varer her ennå.</p>'}`).join('')}
+  <form class="form kat" data-form="basics"><input type="text" id="newbasic" placeholder="Ny fast vare" aria-label="Ny fast vare" autocomplete="off"><select id="newkat" aria-label="Kategori"><option value="">Velg kategori for meg</option>${opts()}</select><button class="btn">Legg til</button></form>
   <h2>Skap og krydder</h2><p class="muted">Står en vare som Har, havner den ikke på listen selv om en rett trenger den.</p>${rows('pantry',S.pantry)}
   <form class="form" data-form="pantry"><input type="text" id="newpantry" placeholder="Ny skapvare" aria-label="Ny skapvare" autocomplete="off"><button class="btn">Legg til</button></form>`;
 }
@@ -276,7 +291,7 @@ function render(){
 }
 
 /* ---------- handlinger ---------- */
-function setTab(t){ui.tab=t;ui.confirm=null;ui.copy=null;saveUi();render();scrollTo(0,0)}
+function setTab(t){ui.tab=t;ui.move=null;ui.confirm=null;ui.copy=null;saveUi();render();scrollTo(0,0)}
 function setWs(ws){ui.ws=ws;ui.confirm=null;saveUi();render()}
 function suggest(s,ws){
   const days=(s.weeks[ws]||=[null,null,null,null,null,null,null]);
@@ -334,6 +349,7 @@ app.addEventListener('click',async e=>{
     try{await navigator.clipboard.writeText(ui.copy);ui.copyMsg='Kopiert. Lim inn i Notater eller handlelisten i Coop-appen.'}catch(err){ui.copyMsg='Merk og kopier teksten under.'}
     return render()}
   if(a==='status')return act(s=>{const o=s[b.dataset.kind].find(x=>x.id===id);if(o)o.s=b.dataset.v});
+  if(a==='move'){ui.move=ui.move===id?null:id;return render()}
   if(a==='dellager')return act(s=>{s[b.dataset.kind]=s[b.dataset.kind].filter(x=>x.id!==id)});
   if(a==='fzq'){const d=+b.dataset.v;return act(s=>{const f=s.freezer.find(x=>x.id===id);if(f)f.qty=Math.max(0,f.qty+d)})}
   if(a==='fzmin'){const f=S.freezer.find(x=>x.id===id);const v=((f?.min||0)+1)%5;return act(s=>{const g=s.freezer.find(x=>x.id===id);if(g)g.min=v})}
@@ -350,9 +366,12 @@ app.addEventListener('click',async e=>{
 });
 app.addEventListener('change',e=>{const t=e.target,ws=ui.ws;
   if(t.dataset.act==='day'){const i=+t.dataset.i,v=t.value||null;act(s=>{(s.weeks[ws]||=[null,null,null,null,null,null,null])[i]=v})}
+  /* Id-en kan peke på en annen vare når handlingen spilles av på nytt etter en konflikt, så navnet må også stemme. */
+  if(t.dataset.act==='movekat'){const id=t.dataset.id,n=S.basics.find(x=>x.id===id)?.n,v=t.value;ui.move=null;act(s=>{const o=s.basics.find(x=>x.id===id&&x.n===n)||s.basics.find(x=>x.n===n);if(o)o.kat=v})}
   if(t.dataset.act==='setq'){const did=t.dataset.id,i=+t.dataset.i,v=t.value.trim();act(s=>{const g=s.dishes.find(d=>d.id===did)?.ings[i];if(g)g.q=v})}
   if(t.dataset.act==='check'){const k=t.dataset.k,on=t.checked;act(s=>{if(on)s.checked[k]=true;else delete s.checked[k]})}
 });
+app.addEventListener('input',e=>{if(e.target.id!=='newbasic')return;const n=e.target.value.trim(),o=document.getElementById('newkat')?.options[0];if(o)o.textContent=n?'Foreslått: '+KATN[katOf({n})]:'Velg kategori for meg'});
 app.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target,k=f.dataset.form,val=id=>{const el=document.getElementById(id);return el?el.value.trim():''};
   if(k==='login'){const em=val('em'),pw=document.getElementById('pw').value;if(!em||!pw)return;authBusy=true;authMsg='';render();
@@ -362,7 +381,8 @@ app.addEventListener('submit',async e=>{
   const refocus=()=>{const inp=f.querySelector('input');if(inp){const id=inp.id;setTimeout(()=>document.getElementById(id)?.focus(),0)}};
   if(k==='pick'){const q=val('pickq');if(q)doSearch(q);return}
   if(k==='extra'){const n=val('newextra');if(n)act(s=>s.extra.push({id:nid(s,'x'),n,c:guess(n)}))}
-  if(k==='basics'||k==='pantry'){const n=val(k==='basics'?'newbasic':'newpantry');if(n)act(s=>s[k].push({id:nid(s,k[0]),n,c:guess(n),s:'har'}))}
+  if(k==='basics'){const n=val('newbasic'),kat=val('newkat');if(n)act(s=>s.basics.push({id:nid(s,'b'),n,c:guess(n),s:'har',...(kat?{kat}:{})}))}
+  if(k==='pantry'){const n=val('newpantry');if(n)act(s=>s.pantry.push({id:nid(s,'p'),n,c:guess(n),s:'har'}))}
   if(k==='freezer'){const n=val('fzn'),size=val('fzs'),q=parseInt(val('fzq'))||1;if(n)act(s=>{const ex=s.freezer.find(x=>norm(x.n)===norm(n)&&norm(x.size||'')===norm(size));if(ex)ex.qty+=q;else s.freezer.push({id:nid(s,'f'),n,size,qty:q,min:0,c:guess(n)==='annet'?'frys':guess(n)})})}
   if(k==='dish'){const n=val('newdish');if(n){let nidv;act(s=>{nidv=nid(s,'r');s.dishes.push({id:nidv,name:n,fisk:/fisk|laks|torsk|sei|hyse|reker|kolje/i.test(n),ings:[]})});ui.open=S.dishes[S.dishes.length-1]?.id;render()}}
   if(k==='ing'){const did=f.dataset.id,n=val('ingn-'+did),q=val('ingq-'+did);if(n)act(s=>s.dishes.find(d=>d.id===did)?.ings.push({n,q,c:guess(n)}))}

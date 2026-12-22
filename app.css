@@ -92,3 +92,8 @@ nav button{font-size:12px}
 .res small{display:block;color:var(--soft);font-size:13px}.res .old{color:var(--warn)}
 .res .pr{text-align:right;flex:none}
 .err{color:var(--acc)}
+.name{border:0;background:none;padding:0;text-align:left;min-height:40px;cursor:pointer;overflow-wrap:anywhere}
+h3.cat{font-size:16px;line-height:1.3;margin:22px 0 2px}
+.none{margin:4px 0 0}
+.move{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:12px;padding:8px 12px;margin:6px 0 10px;font-size:14px}.move span{flex:none}
+.form.kat input{grid-column:1/-1}
