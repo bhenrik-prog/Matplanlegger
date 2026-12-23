@@ -1,4 +1,4 @@
-// Supabase Edge Function "varsle": push-varsel til den andre i husstanden når handlelisten endres.
+// Supabase Edge Function "varsle": push-varsel til de andre i samme husholdning når handlelisten endres.
 // Ingen hemmeligheter å legge inn: VAPID-nøklene lages automatisk første gang og lagres i tabellen push_config.
 // Tabellene push_subs og push_config lages med SQL-en i README (ingen RLS-policyer, bare funksjonen leser dem).
 import * as webpush from "jsr:@negrel/webpush@0.5.0";
@@ -41,13 +41,14 @@ async function caller(auth: string) {
   const u = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: ANON || serviceHeaders().apikey, Authorization: auth } });
   if (!u.ok) return null;
   const user = await u.json();
-  const m = await fetch(`${URL_}/rest/v1/rpc/is_member`, {
+  const m = await fetch(`${URL_}/rest/v1/rpc/my_household`, {
     method: "POST",
     headers: { apikey: ANON || serviceHeaders().apikey, Authorization: auth, "Content-Type": "application/json" },
     body: "{}",
   });
-  if (!m.ok || (await m.json()) !== true) return null;
-  return { id: String(user.id), email: String(user.email ?? "") };
+  const household = m.ok ? await m.json() : null;
+  if (typeof household !== "string" || !household) return null;
+  return { id: String(user.id), email: String(user.email ?? ""), household };
 }
 
 let server: webpush.ApplicationServer | null = null;
@@ -130,7 +131,10 @@ Deno.serve(async (req) => {
       const added = clean(body.added), removed = clean(body.removed);
       const done = Math.max(0, Math.min(999, Number(body.done) || 0));
       if (!added.length && !removed.length && !done) return json({ sent: 0 });
-      const subs = await db(`push_subs?user_id=neq.${me.id}&select=endpoint,p256dh,auth`);
+      // Bare de andre i samme husholdning, aldri alle abonnementer.
+      const others = (await db(`household_members?household_id=eq.${encodeURIComponent(me.household)}&user_id=neq.${me.id}&select=user_id`)).map((r: any) => r.user_id);
+      if (!others.length) return json({ sent: 0 });
+      const subs = await db(`push_subs?user_id=in.(${others.join(",")})&select=endpoint,p256dh,auth`);
       if (!subs.length) return json({ sent: 0 });
       const sent = await pushTo(subs, { who: nameOf(me.email), added, removed, done, kind: "list" });
       return json({ sent });
