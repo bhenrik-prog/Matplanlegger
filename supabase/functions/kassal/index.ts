@@ -1,5 +1,5 @@
 // Supabase Edge Function "kassal": henter priser fra Kassalapp uten at API-nøkkelen havner i appen.
-// Krever hemmeligheten KASSAL_API_KEY (Edge Functions -> Secrets) og at brukeren er innlogget medlem.
+// Krever hemmeligheten KASSAL_API_KEY (Edge Functions -> Secrets) og at brukeren er innlogget og med i en husholdning.
 const ORIGINS = ["https://bhenrik-prog.github.io", "http://localhost:8099"];
 const API = "https://kassal.app/api/v1";
 const cache = new Map<string, { t: number; v: unknown }>();
@@ -54,12 +54,13 @@ async function kassal(path: string) {
 async function isMember(auth: string) {
   const url = Deno.env.get("SUPABASE_URL")!;
   const key = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const r = await fetch(`${url}/rest/v1/rpc/is_member`, {
+  const r = await fetch(`${url}/rest/v1/rpc/my_household`, {
     method: "POST",
     headers: { apikey: key, Authorization: auth, "Content-Type": "application/json" },
     body: "{}",
   });
-  return r.ok && (await r.json()) === true;
+  const household = r.ok ? await r.json() : null;
+  return typeof household === "string" && household !== "";
 }
 
 Deno.serve(async (req) => {

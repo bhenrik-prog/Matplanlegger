@@ -33,36 +33,49 @@ const isoWeek=d=>{const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDa
 const wkLabel=ws=>{const s=pd(ws),e=addD(s,6);return `${s.getDate()}. ${s.getMonth()===e.getMonth()?'':MON[s.getMonth()]+' '}til ${e.getDate()}. ${MON[e.getMonth()]}`};
 const sumQ=qs=>{const m=new Map(),rest=[];for(const q of qs){const r=/^([\d½,.]+)\s*(.*)$/.exec(q);if(!r){rest.push(q);continue}const n=r[1]==='½'?0.5:parseFloat(r[1].replace('½','.5').replace(',','.'));if(isNaN(n)){rest.push(q);continue}m.set(r[2],(m.get(r[2])||0)+n)}
   return[...[...m].map(([u,n])=>(Number.isInteger(n)?n:String(Math.round(n*10)/10).replace('.',','))+(u?' '+u:'')),...rest].join(' + ')};
-const EMPTY={v:2,dishes:[],basics:[],pantry:[],freezer:[],extra:[],checked:{},bought:{},weeks:{},prices:{},nid:100};
+const EMPTY={v:2,dishes:[],basics:[],pantry:[],freezer:[],extra:[],checked:{},bought:{},weeks:{},prices:{},pers:3,nid:100};
 const fix=s=>{s={...EMPTY,...s};for(const k of['dishes','basics','pantry','freezer','extra'])s[k]=Array.isArray(s[k])?s[k]:[];for(const k of['checked','bought','weeks','prices'])s[k]=s[k]&&typeof s[k]==='object'?s[k]:{};return s};
 
 /* ---------- tilstand og synk ---------- */
 let S=null,base=0,queue=[],sb=null,user=null,syncing=false,status='',timer=null,authMsg='',authBusy=false;
+/* hid: husholdningen S hører til. hh: svaret fra household_info, null til det er hentet. hs: '' | 'ok' | 'none' (ingen husholdning) | 'err'.
+   ep øker hver gang bruker eller husholdning byttes, så svar som kommer for sent aldri havner hos feil husholdning. */
+let hid=null,hh=null,hs='',ep=0,starting=false,ch=null,chN=0;
+const IK='mp2-invite',rm=k=>{try{localStorage.removeItem(k)}catch(e){}};
 let ui={tab:'uke',ws:TODAYWS,listW:null,open:null,confirm:null,copy:null};
 try{Object.assign(ui,JSON.parse(localStorage.getItem('mp2-ui')||'{}'));ui.confirm=null;ui.copy=null}catch(e){}
 if(ui.ws<wsAdd(TODAYWS,-8))ui.ws=TODAYWS;
 const saveUi=()=>{try{localStorage.setItem('mp2-ui',JSON.stringify({tab:ui.tab,ws:ui.ws,listW:ui.listW}))}catch(e){}};
-const cache=()=>{try{localStorage.setItem(LS,JSON.stringify({S,base,uid:user?.id||null}))}catch(e){}};
+const cache=()=>{try{localStorage.setItem(LS,JSON.stringify({S,base,uid:user?.id||null,hid}))}catch(e){}};
 const nid=(s,p)=>p+(s.nid=(s.nid||100)+1);
+function dropMem(){ep++;clearTimeout(timer);clearTimeout(pushT);S=null;base=0;queue=[];syncing=starting=false;hid=hh=null;hs='';pick=null;pushDone=0;status='';
+  Object.assign(ui,{open:null,confirm:null,copy:null,move:null,hus:null,form:null,husMsg:'',pushMsg:'',refreshMsg:''});if(ch){sb.removeChannel(ch);ch=null}}
+/* Fjerner alt som er lagret om husholdningen på denne telefonen. */
+function wipe(){dropMem();rm(LS);rm(PK);navigator.serviceWorker?.getRegistration().then(r=>r?.getNotifications()).then(a=>a?.forEach(n=>n.close())).catch(()=>{})}
+/* Tar i bruk den lagrede kopien bare hvis den tilhører brukeren som logger inn. Kopier uten hid er fra før det fantes flere husholdninger. */
+function adopt(u){dropMem();let c=null;try{c=JSON.parse(localStorage.getItem(LS)||'null')}catch(e){}
+  if(c?.S&&c.uid===u.id){S=fix(c.S);base=c.base||0;hid=c.hid||CFG.stateId||'hjem'}else wipe();
+  user=u;return startSync()}
 function act(fn){if(!S)return;const before=pushOn()?pushSnap():null;try{fn(S)}catch(e){console.error(e)}if(before)pushTrack(before);S.updated=new Date().toISOString();queue.push(fn);cache();ui.confirm=null;render();
   if(sb&&user){status='Lagrer …';clearTimeout(timer);timer=setTimeout(sync,600)}else{queue=[]}}
-async function fetchRemote(){const{data,error}=await sb.from('app_state').select('data,version').eq('id',CFG.stateId||'hjem').maybeSingle();if(error)throw error;return data}
+async function fetchRemote(){const{data,error}=await sb.from('app_state').select('data,version').eq('id',hid).maybeSingle();if(error)throw error;return data}
 async function sync(){
-  if(syncing||!queue.length)return;syncing=true;
+  if(syncing||!queue.length||!hid)return;syncing=true;const e0=ep;
   try{for(let tries=0;tries<4&&queue.length;tries++){
     const sent=queue.length;
-    const{data,error}=await sb.from('app_state').update({data:S,version:base+1,updated_at:new Date().toISOString()}).eq('id',CFG.stateId||'hjem').eq('version',base).select('version');
+    const{data,error}=await sb.from('app_state').update({data:S,version:base+1,updated_at:new Date().toISOString()}).eq('id',hid).eq('version',base).select('version');
+    if(e0!==ep)return;
     if(error)throw error;
-    if(data&&data.length){base=data[0].version;queue=queue.slice(sent);status='Lagret for begge';continue}
-    const r=await fetchRemote();if(!r)throw new Error('Fant ikke dataene. Er oppsettet i Supabase kjørt?');
+    if(data&&data.length){base=data[0].version;queue=queue.slice(sent);status='Lagret';continue}
+    const r=await fetchRemote();if(e0!==ep)return;if(!r){syncing=false;setTimeout(startSync);return}
     let s=fix(r.data);for(const f of queue){try{f(s)}catch(e){}}S=s;base=r.version;
   }
   if(queue.length)status='Kunne ikke lagre, prøver igjen snart';
-  }catch(e){status=navigator.onLine===false?'Frakoblet. Lagres når du er på nett igjen':'Kunne ikke lagre: '+(e.message||e)}
+  }catch(e){if(e0!==ep)return;status=navigator.onLine===false?'Frakoblet. Lagres når du er på nett igjen':'Kunne ikke lagre: '+(e.message||e)}
   syncing=false;cache();render();
   if(queue.length)setTimeout(sync,5000);
 }
-async function pull(){if(!sb||!user||queue.length||syncing)return;try{const r=await fetchRemote();if(r&&r.version!==base){S=fix(r.data);base=r.version;cache();render()}}catch(e){}}
+async function pull(){if(!sb||!user||queue.length||syncing||hs==='none')return;if(!hh)return startSync();const e0=ep;try{const r=await fetchRemote();if(e0!==ep||queue.length||syncing)return;if(!r)return startSync();if(r.version!==base){S=fix(r.data);base=r.version;cache();render()}}catch(e){}}
 /* ---------- push-varsel når handlelisten endres ---------- */
 const PK='mp2-push-pending',PUSHW=()=>[0,1,2,3,4].map(i=>wsAdd(TODAYWS,i));
 let pushSub=null,pushT=null,pushDone=0,tok=null;
@@ -77,11 +90,11 @@ function pushTrack(before){const after=pushSnap(),p=pushPend()||{a:{},r:{},d:0};
   try{localStorage.setItem(PK,JSON.stringify(p))}catch(e){}
   clearTimeout(pushT);pushT=setTimeout(()=>pushFlush(false),90000)}
 /* Sender én samlet beskjed: 1,5 min etter siste endring, eller med en gang appen lukkes. */
-async function pushFlush(closing){clearTimeout(pushT);const p=pushPend();if(!p||!pushOn()||!tok)return;
+async function pushFlush(closing){clearTimeout(pushT);const p=pushPend(),e0=ep;if(!p||!pushOn()||!hh||!tok)return;
   try{localStorage.removeItem(PK)}catch(e){}
   const body=JSON.stringify({action:'changed',added:Object.values(p.a),removed:Object.values(p.r),done:p.d});
   try{const r=await fetch(CFG.supabaseUrl+'/functions/v1/varsle',{method:'POST',keepalive:closing,headers:{'Content-Type':'application/json',apikey:CFG.supabaseKey,Authorization:'Bearer '+tok},body});if(!r.ok&&r.status!==403)throw new Error(r.status)}
-  catch(e){if(!closing){const q=pushPend()||{a:{},r:{},d:0};Object.assign(q.a,p.a);Object.assign(q.r,p.r);q.d+=p.d;try{localStorage.setItem(PK,JSON.stringify(q))}catch(_){}pushT=setTimeout(()=>pushFlush(false),60000)}}}
+  catch(e){if(!closing&&e0===ep){const q=pushPend()||{a:{},r:{},d:0};Object.assign(q.a,p.a);Object.assign(q.r,p.r);q.d+=p.d;try{localStorage.setItem(PK,JSON.stringify(q))}catch(_){}pushT=setTimeout(()=>pushFlush(false),60000)}}}
 async function varsle(body){const{data,error}=await sb.functions.invoke('varsle',{body});
   if(error){let m=error.message;try{const j=await error.context?.json?.();if(j?.error)m=j.error}catch(e){}throw new Error(m)}if(data?.error)throw new Error(data.error);return data}
 const b64u=s=>{const b=atob((s+'==='.slice((s.length+3)%4)).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
@@ -110,14 +123,25 @@ addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&
 addEventListener('pagehide',()=>{if(pushPend())pushFlush(true)});
 
 async function startSync(){
-  status='Henter …';render();
-  try{const r=await fetchRemote();if(!r){S=S||fix({});status='Fant ingen data. Kjør oppsettet i Supabase først.'}else{S=fix(r.data);base=r.version;status=''}}
-  catch(e){status='Kunne ikke hente: '+(e.message||e)+(S?' (viser lagret kopi)':'')}
-  if(!S)S=fix({});cache();render();pushInit();if(pushPend())pushFlush(false);
-  sb.channel('state').on('postgres_changes',{event:'UPDATE',schema:'public',table:'app_state'},p=>{const n=p.new;if(n&&n.id===(CFG.stateId||'hjem')&&n.version>base&&!queue.length&&!syncing){S=fix(n.data);base=n.version;cache();render()}}).subscribe();
+  if(starting||!user)return;starting=true;let e0=ep;status='Henter …';render();
+  try{
+    let{data:info,error}=await sb.rpc('household_info');if(e0!==ep)return;
+    /* Databasen er ikke oppdatert med husholdninger.sql ennå: bruk den ene felles raden som før. */
+    if(error?.code==='PGRST202'){info={id:CFG.stateId||'hjem',legacy:true};error=null}
+    if(error)throw error;
+    if(!info){wipe();hs='none';return render()}
+    if(info.id!==hid){wipe();e0=ep;starting=true;hid=info.id}
+    const r=await fetchRemote();if(e0!==ep)return;hh=info;hs='ok';
+    if(!r){S=S||fix({});status='Fant ingen data for husholdningen.'}
+    else{let s=fix(r.data);for(const f of queue){try{f(s)}catch(e){}}S=s;base=r.version;status='';usedInvite()}
+  }catch(e){if(e0!==ep)return;status='Kunne ikke hente: '+(e.message||e)+(S?' (viser lagret kopi)':'');hs=S?'ok':'err'}
+  starting=false;if(S)cache();render();if(!hh)return;
+  if(queue.length)sync();pushInit();if(pushPend())pushFlush(false);
+  if(ch)sb.removeChannel(ch);const id=hid;
+  ch=sb.channel('state-'+(++chN)).on('postgres_changes',{event:'UPDATE',schema:'public',table:'app_state',filter:'id=eq.'+id},p=>{const n=p.new;if(n&&n.id===id&&id===hid&&n.version>base&&!queue.length&&!syncing){S=fix(n.data);base=n.version;cache();render()}}).subscribe();
 }
 addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
-addEventListener('online',()=>{if(queue.length)sync();else pull()});
+addEventListener('online',()=>{if(user&&!hh)startSync();else if(queue.length)sync();else pull()});
 
 /* ---------- beregninger ---------- */
 const dish=id=>S.dishes.find(d=>d.id===id);
@@ -279,7 +303,7 @@ function vRetter(){
   if(sb){const n=Object.keys(S.prices).length;h+=`<div class="card"><b>Priser fra Kassalapp</b><div class="muted">${n} varer har pris. Mengder i g, kg, dl, l eller stk gir mest nøyaktig pris per rett. Coop- og Rema-priser kan være gamle, datoen vises ved hver vare.</div>${n?`<div class="btns"><button class="btn sm" data-act="refreshprices">${esc(ui.refreshMsg||'Oppdater priser')}</button></div>`:''}</div>`}
   h+=S.dishes.map(d=>{const o=ui.open===d.id;
     let s=`<div class="dish" id="dish-${esc(d.id)}"><button data-act="open" data-id="${esc(d.id)}" aria-expanded="${o}">${esc(d.name)}<span>${(()=>{if(!sb)return d.ings.length+' ingredienser';const c=dishCost(d);return c.ok?`ca. ${kr(c.sum)}${c.miss?' *':''}`:d.ings.length+' ingredienser'})()}</span></button>`;
-    if(o&&sb){const c=dishCost(d);s+=`<div class="muted">${c.ok?`Ca. ${kr(c.sum)} for retten, ${kr(c.sum/3)} per porsjon.`:'Ingen priser ennå.'}${c.miss?` ${c.miss} ingredienser mangler pris eller mengde i g, dl eller stk.`:''}</div>`}
+    if(o&&sb){const c=dishCost(d);s+=`<div class="muted">${c.ok?`Ca. ${kr(c.sum)} for retten, ${kr(c.sum/S.pers)} per porsjon.`:'Ingen priser ennå.'}${c.miss?` ${c.miss} ingredienser mangler pris eller mengde i g, dl eller stk.`:''}</div>`}
     if(o){s+=d.ings.map((g,i)=>{const p=priceOf(g.n),c=cost(parseQ(g.q),p,false);return `<div class="ing"><input class="qin" type="text" id="q-${esc(d.id)}-${i}" value="${esc(g.q||'')}" data-act="setq" data-id="${esc(d.id)}" data-i="${i}" aria-label="Mengde ${esc(g.n)}" placeholder="mengde"><span class="grow">${esc(g.n)}${fzFor(g.n)?' <span class="tag">i fryseren</span>':''}${p&&c==null&&g.q?'<small class="why">Pris ukjent for denne mengden</small>':''}</span>${sb?(p&&c!=null?`<button type="button" class="pchip on" data-act="openpick" data-k="${esc(norm(g.n))}" data-n="${esc(g.n)}">${kr(c)}</button>`:chip(g.n)):''}<button class="x" data-act="deling" data-id="${esc(d.id)}" data-i="${i}" aria-label="Fjern ${esc(g.n)}">×</button></div>${vPick(norm(g.n),g.n)}`}).join('');
       s+=`<form class="form three" data-form="ing" data-id="${esc(d.id)}"><input type="text" id="ingn-${esc(d.id)}" placeholder="Ingrediens" aria-label="Ingrediens" autocomplete="off"><input type="text" id="ingq-${esc(d.id)}" placeholder="Mengde" aria-label="Mengde" autocomplete="off"><button class="btn">Legg til</button></form>`;
       s+=`<div class="btns"><button class="btn sm pri" data-act="addweek" data-id="${esc(d.id)}">Sett på uke ${isoWeek(pd(ui.ws))}</button><button class="btn sm" data-act="deldish" data-id="${esc(d.id)}">${ui.confirm==='del'+d.id?'Trykk igjen for å slette':'Slett retten'}</button></div>`}
@@ -287,20 +311,61 @@ function vRetter(){
   h+=`<h2>Ny rett</h2><form class="form" data-form="dish"><input type="text" id="newdish" placeholder="Navn på retten" aria-label="Navn på ny rett" autocomplete="off"><button class="btn pri">Lag</button></form>`;
   return h;
 }
+/* ---------- husholdning og invitasjoner ---------- */
+const invite=()=>{try{return JSON.parse(localStorage.getItem(IK)||'null')}catch(e){return null}};
+/* Invitasjonslenker slutter på #bli=KODE eller #ny=KODE. Koden huskes til brukeren er laget og logget inn. */
+function readInvite(){const m=/^#(bli|ny)=([0-9A-Za-z-]+)$/.exec(location.hash);if(!m)return false;try{localStorage.setItem(IK,JSON.stringify({k:m[1],code:m[2]}))}catch(e){}history.replaceState(null,'',location.pathname+location.search);return true}
+function usedInvite(){if(hs==='ok'&&hh&&!hh.legacy&&invite()){rm(IK);status=`Du er allerede med i «${hh.name}», så invitasjonen ble ikke brukt.`}}
+async function rpc(fn,args){const{data,error}=await sb.rpc(fn,args);if(error)throw new Error(error.message);return data}
+async function hus(fn){if(ui.busy)return;ui.busy=true;ui.husMsg='';try{await fn()}catch(e){ui.husMsg='Feil: '+(e.message||e)}ui.busy=false;ui.confirm=null;render()}
+const codeFmt=c=>c.replace(/(.{4})(?=.)/g,'$1-');
+const inviteText=()=>{const{k,code}=ui.hus,l=location.origin+location.pathname+'#'+k+'='+code;return k==='bli'?`Bli med i husholdningen vår i Matplanlegger: ${l}\nKode: ${codeFmt(code)}`:`Lag din egen ukemeny og handleliste i Matplanlegger: ${l}\nKode: ${codeFmt(code)}`};
+const msg=()=>`<p class="muted" aria-live="polite">${esc(ui.husMsg||'')}</p>`;
+/* Hvem som er med kan ha endret seg siden appen ble åpnet, og avgjør om «Forlat» sletter alt. */
+async function loadHus(){const e0=ep,i=await rpc('household_info');if(e0===ep&&i&&i.id===hid)hh=i}
+function vStart(){const iv=invite(),f=ui.form||{},c=k=>esc(f[k]??(iv?.k===k?codeFmt(iv.code):''));
+  const join=`<div class="card"><h2>Bli med i en husholdning</h2><p class="muted">Dere deler ukemeny og handleliste. Den andre finner koden ved å trykke på husholdningen øverst i appen.</p><form class="login" data-form="join"><label>Kode<input type="text" id="joincode" value="${c('bli')}" autocomplete="off" autocapitalize="characters"></label><div class="btns"><button class="btn pri">Bli med</button></div></form></div>`;
+  const make=`<div class="card"><h2>Start en ny husholdning</h2><p class="muted">Du får egne lister som andre husholdninger ikke ser.</p><form class="login" data-form="create"><label>Kode fra den som inviterte deg<input type="text" id="newcode" value="${c('ny')}" autocomplete="off" autocapitalize="characters"></label><label>Navn på husholdningen<input type="text" id="hname" maxlength="40" value="${esc(f.name??'Hjemme')}" autocomplete="off"></label><label>Antall porsjoner per middag<input type="text" inputmode="numeric" id="hpers" value="${esc(f.pers??2)}" autocomplete="off"></label><label class="check"><input type="checkbox" id="hex"${f.ex===false?'':' checked'}> Start med noen vanlige retter og varer</label><div class="btns"><button class="btn pri">Start</button></div></form></div>`;
+  return `<h2>Velkommen</h2>${msg()}${iv?.k==='bli'?join:iv?.k==='ny'?make:join+make}${iv?`<p class="muted"><button class="link" data-act="noinvite">Jeg har en annen kode</button></p>`:''}`;
+}
+function vHus(){if(!hh||hh.legacy)return vUke();const m=hh.members||[],alone=m.length<2;
+  const inv=k=>ui.hus?.k===k?`<textarea class="inv" readonly aria-label="Invitasjon">${esc(inviteText())}</textarea><div class="btns">${navigator.share?'<button class="btn sm pri" data-act="share">Del</button>':''}<button class="btn sm" data-act="copyinv">Kopier</button></div><p class="muted">${k==='bli'?'Gjelder for én person i 7 dager.':'Gjelder for opptil 10 husholdninger i 30 dager.'} Lager du en ny, slutter denne å virke.</p>`:'';
+  return `<h2>${esc(hh.name)}</h2>${msg()}
+  <div class="card"><b>Med i husholdningen</b>${m.map(e=>`<div>${esc(e)}${e===user.email?' <span class="tag">deg</span>':''}</div>`).join('')}<p class="muted">Alle her ser og endrer de samme listene.</p><div class="btns"><button class="btn sm${alone?' pri':''}" data-act="invite" data-v="bli">Inviter til husholdningen</button></div>${inv('bli')}</div>
+  ${hh.can_invite?`<div class="card"><b>Inviter venner</b><p class="muted">Vennene får sin egen husholdning med egne lister. De ser ikke listene her, og du ser ikke listene deres i appen.</p><div class="btns"><button class="btn sm" data-act="invite" data-v="ny">Lag invitasjon til venner</button></div>${inv('ny')}</div>`:''}
+  <div class="card"><form class="form" data-form="rename"><input type="text" id="hren" maxlength="40" value="${esc(hh.name)}" aria-label="Navn på husholdningen" autocomplete="off"><button class="btn">Lagre navn</button></form><label class="move"><span>Porsjoner per middag</span><input type="text" inputmode="numeric" id="pers" data-act="pers" value="${esc(S.pers)}" autocomplete="off"><small>Brukes til å regne ut pris per porsjon.</small></label></div>
+  ${alone&&hh.can_invite?'':`<div class="card"><b>Forlat husholdningen</b><p class="muted">${alone?'Du er den eneste her, så alle listene og rettene blir slettet for godt.':'Du mister tilgangen til listene. De andre beholder dem.'}</p><div class="btns"><button class="btn sm" data-act="leave">${ui.confirm==='leave'?(alone?'Trykk igjen for å slette alt':'Trykk igjen for å forlate'):'Forlat'}</button></div></div>`}`;
+}
+/* Generelle eksempler for nye husholdninger. Mengdene er for omtrent to porsjoner. */
+function starter(){let n=100;const id=p=>p+(++n);
+  const D=[['Taco',0,'Kjøttdeig:400 g','Tacokrydder:1 pose','Tortillalefser:1 pk','Tomat:2 stk','Agurk:1 stk','Revet ost:1 pose','Rømme:1 beger','Tacosaus:1 glass'],
+    ['Spagetti bolognese',0,'Kjøttdeig:400 g','Spagetti:200 g','Løk:1 stk','Hvitløk:2 fedd','Hermetiske tomater:1 boks','Tomatpuré:2 ss','Parmesan:'],
+    ['Ovnsbakt laks',1,'Laksefilet:300 g','Poteter:500 g','Brokkoli:1 stk','Rømme:1 beger','Sitron:1 stk'],
+    ['Fiskekaker med poteter',1,'Fiskekaker:1 pk','Poteter:500 g','Gulrøtter:3 stk','Løk:1 stk'],
+    ['Kyllingwok med ris',0,'Kyllingfilet:300 g','Ris:2 dl','Wokgrønnsaker:1 pose','Soyasaus:3 ss','Ingefær:'],
+    ['Pannekaker',0,'Melk:6 dl','Hvetemel:3 dl','Egg:4 stk','Smør:','Syltetøy:'],
+    ['Tomatsuppe med egg',0,'Tomatsuppe:1 pose','Makaroni:1 dl','Egg:4 stk','Brød:']];
+  const item=(p,s)=>s.split(',').map(x=>({id:id(p),n:x,c:guess(x),s:'har'}));
+  const o={...EMPTY,dishes:D.map(([name,f,...g])=>({id:id('r'),name,fisk:!!f,ings:g.map(x=>{const[a,q]=x.split(':');return{n:a,q,c:guess(a)}})})),
+    basics:item('b','Melk,Egg,Smør,Brød,Gulost,Poteter,Løk,Frukt,Toalettpapir,Oppvasktabletter'),
+    pantry:item('p','Hvetemel,Sukker,Ris,Spagetti,Makaroni,Soyasaus,Tomatpuré,Syltetøy,Salt,Pepper,Olje')};
+  o.nid=n;return o}
 function vLogin(){
-  return `<h2>Logg inn</h2><p class="muted">Dere deler samme plan. Logg inn med e-posten som er lagt inn som medlem.</p>
+  return `<h2>Logg inn</h2><p class="muted">${invite()?'Du er invitert! Skriv e-posten din, velg et passord og trykk «Lag ny bruker». Har du bruker fra før, trykker du «Logg inn».':'Logg inn for å se planen til husholdningen din. For å starte trenger du en invitasjon fra noen som bruker appen.'}</p>
   <form class="login" data-form="login"><label>E-post<input type="text" id="em" inputmode="email" autocomplete="username" autocapitalize="off"></label><label>Passord<input type="password" id="pw" autocomplete="current-password"></label>
-  <div class="btns"><button class="btn pri" name="in"${authBusy?' disabled':''}>Logg inn</button><button class="btn" type="button" data-act="signup"${authBusy?' disabled':''}>Lag bruker første gang</button></div></form><p class="muted" aria-live="polite">${esc(authMsg)}</p>`;
+  <div class="btns"><button class="btn pri" name="in"${authBusy?' disabled':''}>Logg inn</button><button class="btn" type="button" data-act="signup"${authBusy?' disabled':''}>Lag ny bruker</button></div></form><p class="muted" aria-live="polite">${esc(authMsg)}</p>`;
 }
 function render(){
   const y=scrollY;
   let main,nav='';
   if(sb&&!user)main=vLogin();
+  else if(sb&&hs==='none')main=vStart();
+  else if(sb&&hs==='err')main=`<p class="muted">Fikk ikke kontakt med databasen.</p><div class="btns"><button class="btn pri" data-act="retry">Prøv igjen</button></div>`;
   else if(!S)main=`<p class="muted">Henter …</p>`;
   else{const L=buildList(listWeeks()),left=L.out.filter(i=>!S.checked[i.key]).length;
-    main=({uke:vUke,liste:vListe,lager:vLager,fryser:vFryser,retter:vRetter}[ui.tab]||vUke)();
+    main=({uke:vUke,liste:vListe,lager:vLager,fryser:vFryser,retter:vRetter,hus:vHus}[ui.tab]||vUke)();
     nav=`<nav>${TABS.map(([k,t])=>`<button data-act="tab" data-v="${k}"${ui.tab===k?' aria-current="page"':''}>${icon[k]}<span>${t}${k==='liste'&&left?`<span class="badge">${left}</span>`:''}</span></button>`).join('')}</nav>`}
-  const who=user?`<button class="link light" data-act="logout">${esc(user.email)} · logg ut</button>`:(!sb?'Lagres bare på denne telefonen':'');
+  const who=user?`${hs==='ok'&&hh&&!hh.legacy?`<button class="link light" data-act="tab" data-v="hus">${esc(hh.name)} · husholdning</button><br>`:''}<button class="link light" data-act="logout">${esc(user.email)} · logg ut</button>`:(!sb?'Lagres bare på denne telefonen':'');
   app.innerHTML=`<header><div class="hrow"><h1>Matplanlegger</h1></div><div class="status" aria-live="polite">${esc(status)}</div><div class="who">${who}</div></header><main>${main}</main>${nav}`;
   scrollTo(0,y);
 }
@@ -326,7 +391,7 @@ app.addEventListener('click',async e=>{
   const b=e.target.closest('[data-act]');if(!b||b.tagName==='SELECT'||b.tagName==='INPUT')return;
   const a=b.dataset.act,id=b.dataset.id,ws=ui.ws;
   const twice=k=>{if(ui.confirm===k){ui.confirm=null;return true}ui.confirm=k;render();return false};
-  if(a==='tab')return setTab(b.dataset.v);
+  if(a==='tab'){setTab(b.dataset.v);if(b.dataset.v==='hus')loadHus().then(render).catch(()=>{});return}
   if(a==='pushon')return pushEnable();
   if(a==='pushoff')return pushDisable();
   if(a==='pushtest')return pushTest();
@@ -374,16 +439,24 @@ app.addEventListener('click',async e=>{
   if(a==='deling'){const i=+b.dataset.i;return act(s=>{s.dishes.find(d=>d.id===id)?.ings.splice(i,1)})}
   if(a==='addweek'){const i=week(ws).findIndex(x=>!x);if(i<0){b.textContent='Uka er full';return}act(s=>{(s.weeks[ws]||=[null,null,null,null,null,null,null])[i]=id});return}
   if(a==='deldish'){if(twice('del'+id))act(s=>{s.dishes=s.dishes.filter(d=>d.id!==id);for(const w of Object.values(s.weeks))w.forEach((x,i)=>{if(x===id)w[i]=null})});return}
-  if(a==='logout'){if(pushSub)await pushDisable();try{localStorage.removeItem(PK)}catch(e){}await sb.auth.signOut();user=null;S=null;try{localStorage.removeItem(LS)}catch(e){}return render()}
+  if(a==='logout'){if(pushSub)await pushDisable();try{localStorage.removeItem(PK)}catch(e){}user=null;wipe();rm(IK);await sb.auth.signOut();return render()}
   if(a==='signup'){const em=document.getElementById('em').value.trim(),pw=document.getElementById('pw').value;if(!em||pw.length<8){authMsg='Skriv e-post og et passord på minst 8 tegn.';return render()}
-    authBusy=true;render();const{data,error}=await sb.auth.signUp({email:em,password:pw});authBusy=false;
-    authMsg=error?'Feil: '+error.message:(data.session?'':'Sjekk e-posten og trykk på bekreftelseslenken, kom så tilbake hit og logg inn.');if(data?.session){user=data.session.user;startSync()}render()}
+    authBusy=true;render();const{data,error}=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:location.origin+location.pathname}});authBusy=false;
+    authMsg=error?(/not authorized|rate limit|sending/i.test(error.message)?'Appen fikk ikke sendt bekreftelse på e-post. Si fra til den som inviterte deg.':/already registered/i.test(error.message)?'E-posten har allerede en bruker. Trykk Logg inn.':'Feil: '+error.message):(data.session?'':'Sjekk e-posten og trykk på bekreftelseslenken, kom så tilbake hit og logg inn.');if(data?.session)return adopt(data.session.user);render()}
+  if(a==='noinvite'){rm(IK);return render()}
+  if(a==='retry')return startSync();
+  if(a==='invite')return hus(async()=>{const k=b.dataset.v,code=await rpc('create_invite',{p_kind:k});ui.hus={k,code}});
+  if(a==='share'){try{await navigator.share({text:inviteText()})}catch(err){}return}
+  if(a==='copyinv'){try{await navigator.clipboard.writeText(inviteText());ui.husMsg='Kopiert. Lim inn i en melding.'}catch(err){ui.husMsg='Merk og kopier teksten over.'}return render()}
+  if(a==='leave'){if(!twice('leave'))return;const alone=(hh.members||[]).length<2;return hus(async()=>{if(queue.length)await sync();if(queue.length)throw new Error('Noe er ikke lagret ennå. Prøv igjen når du er på nett.');if(!alone){await loadHus();if(hh.members.length<2)throw new Error('Du er nå den eneste her. Forlater du husholdningen, slettes alle listene.')}
+    await rpc('leave_household',{p_delete:alone});wipe();ui.tab='uke';saveUi();await startSync()})}
 });
 app.addEventListener('change',e=>{const t=e.target,ws=ui.ws;
   if(t.dataset.act==='day'){const i=+t.dataset.i,v=t.value||null;act(s=>{(s.weeks[ws]||=[null,null,null,null,null,null,null])[i]=v})}
   /* Id-en kan peke på en annen vare når handlingen spilles av på nytt etter en konflikt, så navnet må også stemme. */
   if(t.dataset.act==='movekat'){const id=t.dataset.id,kind=t.dataset.kind,n=S[kind].find(x=>x.id===id)?.n,v=t.value;ui.move=null;act(s=>{const o=s[kind].find(x=>x.id===id&&x.n===n)||s[kind].find(x=>x.n===n);if(o)o.kat=v})}
   if(t.dataset.act==='setq'){const did=t.dataset.id,i=+t.dataset.i,v=t.value.trim();act(s=>{const g=s.dishes.find(d=>d.id===did)?.ings[i];if(g)g.q=v})}
+  if(t.dataset.act==='pers'){const v=Math.min(20,Math.max(1,parseInt(t.value)||1));act(s=>{s.pers=v})}
   if(t.dataset.act==='check'){const k=t.dataset.k,on=t.checked;act(s=>setCheck(s,k,on))}
 });
 app.addEventListener('input',e=>{if(e.target.id!=='newbasic')return;const n=e.target.value.trim(),o=document.getElementById('newkat')?.options[0];if(o)o.textContent=n?'Foreslått: '+KATN[katOf({n})]:'Velg kategori for meg'});
@@ -392,7 +465,12 @@ app.addEventListener('submit',async e=>{
   if(k==='login'){const em=val('em'),pw=document.getElementById('pw').value;if(!em||!pw)return;authBusy=true;authMsg='';render();
     const{data,error}=await sb.auth.signInWithPassword({email:em,password:pw});authBusy=false;
     if(error){authMsg=/confirm/i.test(error.message)?'E-posten er ikke bekreftet ennå. Sjekk innboksen.':'Feil e-post eller passord.';return render()}
-    user=data.user;return startSync()}
+    return adopt(data.user)}
+  /* Skjemaet tegnes på nytt når noe feiler, så det som er skrevet må huskes. */
+  if(k==='join'){ui.form={bli:val('joincode')};return hus(async()=>{await rpc('join_household',{p_code:ui.form.bli});ui.form=null;rm(IK);ui.tab='uke';await startSync()})}
+  if(k==='create'){const p=Math.min(20,Math.max(1,parseInt(val('hpers'))||2)),ex=document.getElementById('hex').checked;ui.form={ny:val('newcode'),name:val('hname'),pers:p,ex};
+    return hus(async()=>{await rpc('create_household',{p_name:ui.form.name,p_code:ui.form.ny,p_data:{...(ex?starter():EMPTY),pers:p}});ui.form=null;rm(IK);ui.tab='uke';await startSync()})}
+  if(k==='rename'){const n=val('hren');return hus(async()=>{await rpc('rename_household',{p_name:n});hh={...hh,name:n};ui.husMsg='Navnet er lagret.'})}
   const refocus=()=>{const inp=f.querySelector('input');if(inp){const id=inp.id;setTimeout(()=>document.getElementById(id)?.focus(),0)}};
   if(k==='pick'){const q=val('pickq');if(q)doSearch(q);return}
   if(k==='extra'){const n=val('newextra');if(n)act(s=>s.extra.push({id:nid(s,'x'),n,c:guess(n)}))}
@@ -409,12 +487,13 @@ app.addEventListener('touchstart',e=>{if(ui.tab!=='uke'||e.target.closest('.stri
 app.addEventListener('touchend',e=>{if(tx===null)return;const dx=e.changedTouches[0].clientX-tx,dy=e.changedTouches[0].clientY-ty;tx=null;if(Math.abs(dx)>70&&Math.abs(dy)<50)setWs(wsAdd(ui.ws,dx<0?1:-1))},{passive:true});
 
 /* ---------- oppstart ---------- */
-try{const c=JSON.parse(localStorage.getItem(LS)||'null');if(c&&c.S){S=fix(c.S);base=c.base||0}}catch(e){}
+readInvite();addEventListener('hashchange',()=>{if(readInvite()){usedInvite();render()}});
 if(CFG.supabaseUrl&&CFG.supabaseKey&&window.supabase){
   sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true}});
-  sb.auth.getSession().then(({data})=>{tok=data.session?.access_token||null;user=data.session?.user||null;if(user)startSync();else{S=null;render()}});
-  sb.auth.onAuthStateChange((ev,session)=>{tok=session?.access_token||null;if(ev==='SIGNED_OUT'){user=null;render()}});
-}else{if(!S)S=fix(window.MP_SEED||{});}
+  sb.auth.getSession().then(({data})=>{tok=data.session?.access_token||null;if(data.session)adopt(data.session.user);else render()});
+  sb.auth.onAuthStateChange((ev,session)=>{tok=session?.access_token||null;if(ev==='SIGNED_OUT'){if(user){user=null;dropMem()}render()}
+    else if(session&&user&&session.user.id!==user.id){user=session.user;setTimeout(()=>adopt(session.user))}});
+}else{try{S=fix(JSON.parse(localStorage.getItem(LS)||'null').S)}catch(e){S=fix(window.MP_SEED||{})}}
 if(location.hash==='#handle'){ui.tab='liste';history.replaceState(null,'',location.pathname+location.search)}
 if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data?.tab)setTab(e.data.tab)});
 render();

@@ -97,3 +97,6 @@ h3.cat{font-size:16px;line-height:1.3;margin:22px 0 2px}
 .none{margin:4px 0 0}
 .move{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:var(--card);border-radius:12px;padding:8px 12px;margin:6px 0 10px;font-size:14px}.move span{flex:none}.move select{flex:1}.move small{flex-basis:100%;color:var(--soft)}
 .form.kat input{grid-column:1/-1}
+.login .check{display:flex;align-items:center;gap:10px;font-weight:400}.login .check input{width:24px;min-height:24px;margin:0;flex:none;accent-color:var(--ok)}
+.card h2{margin:0 0 6px}.card .form,.card .login label:first-child{margin-top:6px}
+.move input{width:80px;flex:none}textarea.inv{min-height:120px}
