@@ -49,7 +49,7 @@ const saveUi=()=>{try{localStorage.setItem('mp2-ui',JSON.stringify({tab:ui.tab,w
 const cache=()=>{try{localStorage.setItem(LS,JSON.stringify({S,base,uid:user?.id||null,hid}))}catch(e){}};
 const nid=(s,p)=>p+(s.nid=(s.nid||100)+1);
 function dropMem(){ep++;clearTimeout(timer);clearTimeout(pushT);S=null;base=0;queue=[];syncing=starting=false;hid=hh=null;hs='';pick=null;pushDone=0;status='';
-  Object.assign(ui,{open:null,confirm:null,copy:null,move:null,hus:null,form:null,husMsg:'',pushMsg:'',refreshMsg:''});if(ch){sb.removeChannel(ch);ch=null}}
+  Object.assign(ui,{open:null,confirm:null,copy:null,move:null,edit:null,hus:null,form:null,husMsg:'',pushMsg:'',refreshMsg:''});if(ch){sb.removeChannel(ch);ch=null}}
 /* Fjerner alt som er lagret om husholdningen på denne telefonen. */
 function wipe(){dropMem();rm(LS);rm(PK);navigator.serviceWorker?.getRegistration().then(r=>r?.getNotifications()).then(a=>a?.forEach(n=>n.close())).catch(()=>{})}
 /* Tar i bruk den lagrede kopien bare hvis den tilhører brukeren som logger inn. Kopier uten hid er fra før det fantes flere husholdninger. */
@@ -232,6 +232,30 @@ function buildList(weeks){
   out.sort((a,b)=>(order[a.c]??99)-(order[b.c]??99)||a.n.localeCompare(b.n,'no'));
   return{out,home,fz,bought};
 }
+/* ---------- navnebytte ---------- */
+const isFish=n=>/fisk|laks|ørret|torsk|sei|hyse|reker|kolje/i.test(n);
+/* Handlinger spilles av på nytt etter en konflikt, så både id og navn må stemme for å være sikker på at det er samme rett. */
+const findDish=(s,id,name)=>s.dishes.find(d=>d.id===id&&d.name===name)||s.dishes.find(d=>d.name===name);
+/* Ukemenyen peker på id-en, så bare navnet endres. Har den andre alt gitt retten nytt navn, gjelder det. */
+function renameDish(s,id,from,to){const d=findDish(s,id,from);if(!d)return;if(!!d.fisk===isFish(from))d.fisk=isFish(to);d.name=to}
+const fold=n=>n.normalize('NFD').replace(/\p{M}/gu,'');
+/* Navnet er også nøkkelen til pris, kryss på handlelisten og det som er handlet, så de må følge med til det nye navnet.
+   Kryss og handlet følger ikke med når en annen planlagt rett alt trenger varen med det nye navnet. Da ville den blitt borte fra listen. */
+function renameIng(s,id,dname,i,from,to){
+  const d=findDish(s,id,dname)||s.dishes.find(x=>x.id===id),g=d&&(d.ings[i]?.n===from?d.ings[i]:d.ings.find(x=>x.n===from));if(!g)return;
+  const a=norm(from),b=norm(to),c=guess(to);
+  if(c!=='annet'&&(!g.c||g.c===guess(from)))g.c=c;
+  g.n=to;if(a===b)return;
+  const p=s.prices[a];if(p&&!s.prices[b]&&relevance(fold(to),fold(p.name||''))>0)s.prices[b]={...p};
+  const wss=Object.keys(s.weeks).filter(w=>s.weeks[w].includes(d.id)),others=w=>s.weeks[w].some(x=>s.dishes.find(y=>y.id===x)?.ings.some(z=>z!==g&&norm(z.n)===b));
+  for(const w of wss)if(s.bought[w]?.[a]&&!others(w))s.bought[w][b]=true;
+  const now=w=>w>=wsAdd(TODAYWS,-1),ck=s.checked['g:'+a];
+  if(ck&&!s.checked['g:'+b]&&wss.some(now)&&!Object.keys(s.weeks).some(w=>now(w)&&others(w)))s.checked['g:'+b]=ck;
+  if(ck&&!s.dishes.some(x=>x.ings.some(z=>norm(z.n)===a)))delete s.checked['g:'+a];
+}
+/* ui.edit: {id,i,from,val}. i er null når det er navnet på retten som endres. */
+const editIx=d=>{const e=ui.edit;return !e||e.id!==d.id||e.i==null?-1:d.ings[e.i]?.n===e.from?e.i:d.ings.findIndex(g=>g.n===e.from)};
+const editForm=(cls,label)=>`<form class="form edit ${cls}" data-form="edit"><input type="text" id="editname" value="${esc(ui.edit.val)}" aria-label="${esc(label)}" autocomplete="off" enterkeyhint="done"><button class="btn pri">Lagre</button><button type="button" class="btn" data-act="canceledit">Avbryt</button></form>`;
 const listWeeks=()=>{let w=(ui.listW||[]).filter(x=>x>=wsAdd(TODAYWS,-1));if(!w.length)w=[TODAYWS];return w.sort()};
 
 /* ---------- visninger ---------- */
@@ -299,14 +323,15 @@ function vFryser(){
   return h;
 }
 function vRetter(){
-  let h=`<h2>Våre retter</h2><p class="muted">${S.dishes.length} retter. Trykk på en rett for å se og endre ingredienser, mengder og priser.</p>`;
+  let h=`<h2>Våre retter</h2><p class="muted">${S.dishes.length} retter. Trykk på en rett for å se og endre ingredienser, mengder og priser. Trykk på navnet til en ingrediens for å rette det.</p>`;
   if(sb){const n=Object.keys(S.prices).length;h+=`<div class="card"><b>Priser fra Kassalapp</b><div class="muted">${n} varer har pris. Mengder i g, kg, dl, l eller stk gir mest nøyaktig pris per rett. Coop- og Rema-priser kan være gamle, datoen vises ved hver vare.</div>${n?`<div class="btns"><button class="btn sm" data-act="refreshprices">${esc(ui.refreshMsg||'Oppdater priser')}</button></div>`:''}</div>`}
   h+=S.dishes.map(d=>{const o=ui.open===d.id;
     let s=`<div class="dish" id="dish-${esc(d.id)}"><button data-act="open" data-id="${esc(d.id)}" aria-expanded="${o}">${esc(d.name)}<span>${(()=>{if(!sb)return d.ings.length+' ingredienser';const c=dishCost(d);return c.ok?`ca. ${kr(c.sum)}${c.miss?' *':''}`:d.ings.length+' ingredienser'})()}</span></button>`;
     if(o&&sb){const c=dishCost(d);s+=`<div class="muted">${c.ok?`Ca. ${kr(c.sum)} for retten, ${kr(c.sum/S.pers)} per porsjon.`:'Ingen priser ennå.'}${c.miss?` ${c.miss} ingredienser mangler pris eller mengde i g, dl eller stk.`:''}</div>`}
-    if(o){s+=d.ings.map((g,i)=>{const p=priceOf(g.n),c=cost(parseQ(g.q),p,false);return `<div class="ing"><input class="qin" type="text" id="q-${esc(d.id)}-${i}" value="${esc(g.q||'')}" data-act="setq" data-id="${esc(d.id)}" data-i="${i}" aria-label="Mengde ${esc(g.n)}" placeholder="mengde"><span class="grow">${esc(g.n)}${fzFor(g.n)?' <span class="tag">i fryseren</span>':''}${p&&c==null&&g.q?'<small class="why">Pris ukjent for denne mengden</small>':''}</span>${sb?(p&&c!=null?`<button type="button" class="pchip on" data-act="openpick" data-k="${esc(norm(g.n))}" data-n="${esc(g.n)}">${kr(c)}</button>`:chip(g.n)):''}<button class="x" data-act="deling" data-id="${esc(d.id)}" data-i="${i}" aria-label="Fjern ${esc(g.n)}">×</button></div>${vPick(norm(g.n),g.n)}`}).join('');
+    if(o){const ex=editIx(d);s+=d.ings.map((g,i)=>{if(i===ex)return editForm('ing','Nytt navn på '+g.n);const p=priceOf(g.n),c=cost(parseQ(g.q),p,false);return `<div class="ing"><input class="qin" type="text" id="q-${esc(d.id)}-${i}" value="${esc(g.q||'')}" data-act="setq" data-id="${esc(d.id)}" data-i="${i}" aria-label="Mengde ${esc(g.n)}" placeholder="mengde"><button type="button" class="grow name" id="n-${esc(d.id)}-${i}" data-act="editing" data-id="${esc(d.id)}" data-i="${i}" aria-label="${esc(g.n)}, endre navn">${esc(g.n)}${fzFor(g.n)?' <span class="tag">i fryseren</span>':''}${p&&c==null&&g.q?'<small class="why">Pris ukjent for denne mengden</small>':''}</button>${sb?(p&&c!=null?`<button type="button" class="pchip on" data-act="openpick" data-k="${esc(norm(g.n))}" data-n="${esc(g.n)}">${kr(c)}</button>`:chip(g.n)):''}<button class="x" data-act="deling" data-id="${esc(d.id)}" data-i="${i}" aria-label="Fjern ${esc(g.n)}">×</button></div>${vPick(norm(g.n),g.n)}`}).join('');
       s+=`<form class="form three" data-form="ing" data-id="${esc(d.id)}"><input type="text" id="ingn-${esc(d.id)}" placeholder="Ingrediens" aria-label="Ingrediens" autocomplete="off"><input type="text" id="ingq-${esc(d.id)}" placeholder="Mengde" aria-label="Mengde" autocomplete="off"><button class="btn">Legg til</button></form>`;
-      s+=`<div class="btns"><button class="btn sm pri" data-act="addweek" data-id="${esc(d.id)}">Sett på uke ${isoWeek(pd(ui.ws))}</button><button class="btn sm" data-act="deldish" data-id="${esc(d.id)}">${ui.confirm==='del'+d.id?'Trykk igjen for å slette':'Slett retten'}</button></div>`}
+      if(ui.edit?.id===d.id&&ui.edit.i==null)s+=editForm('','Nytt navn på retten');
+      s+=`<div class="btns"><button class="btn sm pri" data-act="addweek" data-id="${esc(d.id)}">Sett på uke ${isoWeek(pd(ui.ws))}</button><button class="btn sm" id="ren-${esc(d.id)}" data-act="editdish" data-id="${esc(d.id)}">Endre navn</button><button class="btn sm" data-act="deldish" data-id="${esc(d.id)}">${ui.confirm==='del'+d.id?'Trykk igjen for å slette':'Slett retten'}</button></div>`}
     return s+'</div>'}).join('');
   h+=`<h2>Ny rett</h2><form class="form" data-form="dish"><input type="text" id="newdish" placeholder="Navn på retten" aria-label="Navn på ny rett" autocomplete="off"><button class="btn pri">Lag</button></form>`;
   return h;
@@ -356,7 +381,7 @@ function vLogin(){
   <div class="btns"><button class="btn pri" name="in"${authBusy?' disabled':''}>Logg inn</button><button class="btn" type="button" data-act="signup"${authBusy?' disabled':''}>Lag ny bruker</button></div></form><p class="muted" aria-live="polite">${esc(authMsg)}</p>`;
 }
 function render(){
-  const y=scrollY;
+  const y=scrollY,ed=document.activeElement?.id==='editname'?[document.activeElement.selectionStart,document.activeElement.selectionEnd]:null;
   let main,nav='';
   if(sb&&!user)main=vLogin();
   else if(sb&&hs==='none')main=vStart();
@@ -367,11 +392,14 @@ function render(){
     nav=`<nav>${TABS.map(([k,t])=>`<button data-act="tab" data-v="${k}"${ui.tab===k?' aria-current="page"':''}>${icon[k]}<span>${t}${k==='liste'&&left?`<span class="badge">${left}</span>`:''}</span></button>`).join('')}</nav>`}
   const who=user?`${hs==='ok'&&hh&&!hh.legacy?`<button class="link light" data-act="tab" data-v="hus">${esc(hh.name)} · husholdning</button><br>`:''}<button class="link light" data-act="logout">${esc(user.email)} · logg ut</button>`:(!sb?'Lagres bare på denne telefonen':'');
   app.innerHTML=`<header><div class="hrow"><h1>Matplanlegger</h1></div><div class="status" aria-live="polite">${esc(status)}</div><div class="who">${who}</div></header><main>${main}</main>${nav}`;
+  /* Siden tegnes på nytt når den andre endrer noe. Behold markøren hvis noen er midt i et navn. */
+  if(ed){const el=document.getElementById('editname');if(el){el.focus({preventScroll:true});el.setSelectionRange(...ed)}}
   scrollTo(0,y);
 }
 
 /* ---------- handlinger ---------- */
-function setTab(t){ui.tab=t;ui.move=null;ui.confirm=null;ui.copy=null;saveUi();render();scrollTo(0,0)}
+function endEdit(fn){const e=ui.edit;ui.edit=null;if(fn)act(fn);else render();if(e)document.getElementById(e.i==null?'ren-'+e.id:`n-${e.id}-${e.i}`)?.focus({preventScroll:true})}
+function setTab(t){ui.tab=t;ui.move=null;ui.edit=null;ui.confirm=null;ui.copy=null;saveUi();render();scrollTo(0,0)}
 function setWs(ws){ui.ws=ws;ui.confirm=null;saveUi();render()}
 function suggest(s,ws){
   const days=(s.weeks[ws]||=[null,null,null,null,null,null,null]);
@@ -434,8 +462,11 @@ app.addEventListener('click',async e=>{
   if(a==='fzq'){const d=+b.dataset.v;return act(s=>{const f=s.freezer.find(x=>x.id===id);if(f)f.qty=Math.max(0,f.qty+d)})}
   if(a==='fzmin'){const f=S.freezer.find(x=>x.id===id);const v=((f?.min||0)+1)%5;return act(s=>{const g=s.freezer.find(x=>x.id===id);if(g)g.min=v})}
   if(a==='delfz'){if(twice('fz'+id))act(s=>{s.freezer=s.freezer.filter(x=>x.id!==id)});else b.textContent='Slett?';return}
-  if(a==='open'){ui.open=ui.open===id?null:id;ui.confirm=null;return render()}
+  if(a==='open'){ui.open=ui.open===id?null:id;ui.confirm=null;ui.edit=null;return render()}
   if(a==='openretter'){ui.open=id;setTab('retter');document.getElementById('dish-'+id)?.scrollIntoView();return}
+  if(a==='editing'||a==='editdish'){const d=dish(id),i=a==='editing'?+b.dataset.i:null,from=i==null?d?.name:d?.ings[i]?.n;if(from==null)return;
+    ui.edit={id,i,from,val:from,dname:d.name};ui.confirm=null;pick=null;render();const el=document.getElementById('editname');el?.focus();el?.setSelectionRange(from.length,from.length);return}
+  if(a==='canceledit')return endEdit();
   if(a==='deling'){const i=+b.dataset.i;return act(s=>{s.dishes.find(d=>d.id===id)?.ings.splice(i,1)})}
   if(a==='addweek'){const i=week(ws).findIndex(x=>!x);if(i<0){b.textContent='Uka er full';return}act(s=>{(s.weeks[ws]||=[null,null,null,null,null,null,null])[i]=id});return}
   if(a==='deldish'){if(twice('del'+id))act(s=>{s.dishes=s.dishes.filter(d=>d.id!==id);for(const w of Object.values(s.weeks))w.forEach((x,i)=>{if(x===id)w[i]=null})});return}
@@ -459,7 +490,7 @@ app.addEventListener('change',e=>{const t=e.target,ws=ui.ws;
   if(t.dataset.act==='pers'){const v=Math.min(20,Math.max(1,parseInt(t.value)||1));act(s=>{s.pers=v})}
   if(t.dataset.act==='check'){const k=t.dataset.k,on=t.checked;act(s=>setCheck(s,k,on))}
 });
-app.addEventListener('input',e=>{if(e.target.id!=='newbasic')return;const n=e.target.value.trim(),o=document.getElementById('newkat')?.options[0];if(o)o.textContent=n?'Foreslått: '+KATN[katOf({n})]:'Velg kategori for meg'});
+app.addEventListener('input',e=>{if(e.target.id==='editname'&&ui.edit){ui.edit.val=e.target.value;return}if(e.target.id!=='newbasic')return;const n=e.target.value.trim(),o=document.getElementById('newkat')?.options[0];if(o)o.textContent=n?'Foreslått: '+KATN[katOf({n})]:'Velg kategori for meg'});
 app.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target,k=f.dataset.form,val=id=>{const el=document.getElementById(id);return el?el.value.trim():''};
   if(k==='login'){const em=val('em'),pw=document.getElementById('pw').value;if(!em||!pw)return;authBusy=true;authMsg='';render();
@@ -472,12 +503,14 @@ app.addEventListener('submit',async e=>{
     return hus(async()=>{await rpc('create_household',{p_name:ui.form.name,p_code:ui.form.ny,p_data:{...(ex?starter():EMPTY),pers:p}});ui.form=null;rm(IK);ui.tab='uke';await startSync()})}
   if(k==='rename'){const n=val('hren');return hus(async()=>{await rpc('rename_household',{p_name:n});hh={...hh,name:n};ui.husMsg='Navnet er lagret.'})}
   const refocus=()=>{const inp=f.querySelector('input');if(inp){const id=inp.id;setTimeout(()=>document.getElementById(id)?.focus(),0)}};
+  if(k==='edit'){const e=ui.edit,n=val('editname');if(!e||!n)return;if(n===e.from)return endEdit();
+    return endEdit(s=>e.i==null?renameDish(s,e.id,e.from,n):renameIng(s,e.id,e.dname,e.i,e.from,n))}
   if(k==='pick'){const q=val('pickq');if(q)doSearch(q);return}
   if(k==='extra'){const n=val('newextra');if(n)act(s=>s.extra.push({id:nid(s,'x'),n,c:guess(n)}))}
   /* Tørrvarer og krydder legges i pantry: der holder Har varen unna handlelisten når en rett trenger den. */
   if(k==='basics'){const n=val('newbasic'),kat=val('newkat'),kd=['torr','krydder'].includes(kat||katOf({n}))?'pantry':'basics';if(n)act(s=>s[kd].push({id:nid(s,kd[0]),n,c:guess(n),s:'har',...(kat?{kat}:{})}))}
   if(k==='freezer'){const n=val('fzn'),size=val('fzs'),q=parseInt(val('fzq'))||1;if(n)act(s=>{const ex=s.freezer.find(x=>norm(x.n)===norm(n)&&norm(x.size||'')===norm(size));if(ex)ex.qty+=q;else s.freezer.push({id:nid(s,'f'),n,size,qty:q,min:0,c:guess(n)==='annet'?'frys':guess(n)})})}
-  if(k==='dish'){const n=val('newdish');if(n){let nidv;act(s=>{nidv=nid(s,'r');s.dishes.push({id:nidv,name:n,fisk:/fisk|laks|torsk|sei|hyse|reker|kolje/i.test(n),ings:[]})});ui.open=S.dishes[S.dishes.length-1]?.id;render()}}
+  if(k==='dish'){const n=val('newdish');if(n){let nidv;act(s=>{nidv=nid(s,'r');s.dishes.push({id:nidv,name:n,fisk:isFish(n),ings:[]})});ui.open=S.dishes[S.dishes.length-1]?.id;render()}}
   if(k==='ing'){const did=f.dataset.id,n=val('ingn-'+did),q=val('ingq-'+did);if(n)act(s=>s.dishes.find(d=>d.id===did)?.ings.push({n,q,c:guess(n)}))}
   refocus();
 });
